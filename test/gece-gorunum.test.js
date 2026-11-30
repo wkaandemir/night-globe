@@ -316,3 +316,32 @@ describe('createEarth: kullanici maskesi, parlama ve etiket birlikte guncellenir
     expect(errs).toEqual(['geo: ulke.json HTTP 404']);
   });
 });
+
+describe('layers.haze / layers.glints', () => {
+  afterEach(() => { while (made.length) made.pop().dispose(); vi.unstubAllGlobals(); delete globalThis.__mkCanvas; });
+  const dense = Array.from({ length: 60 }, (_, i) => ({ lat: 39 + (i % 8) * 0.15, lon: 28 + Math.floor(i / 8) * 0.15, count: 500 }));
+
+  it('varsayilan: uHaze 1 ve parlama katmani var; haze:false uHaze 0 yapar, nokta katmani kalir', async () => {
+    const a = mkEarth(); await a.e.ready;
+    expect(worldUni(a.e).uHaze.value).toBe(1);
+    expect(layerOf(a.e, 'glints')).not.toBeNull();
+    const b = mkEarth({ layers: { haze: false } }); await b.e.ready;
+    expect(worldUni(b.e).uHaze.value).toBe(0);
+    expect(layerOf(b.e, 'dots')).not.toBeNull();
+  });
+  it('glints:false: parlama katmani yok, getUserStats().glints 0 (setUsers, zoom, resize hata atmaz); varsayilanda yogun kumede > 0', async () => {
+    const on = mkEarth(); await on.e.ready;
+    on.e.setUsers(dense);
+    expect(on.e.getUserStats().glints).toBeGreaterThan(0);
+    const off = mkEarth({ layers: { glints: false } }); await off.e.ready;
+    expect(layerOf(off.e, 'glints')).toBeNull();
+    off.e.setUsers(dense);
+    expect(() => { off.e.setZoom?.(3); off.e.resize?.(); off.e.render(); }).not.toThrow();
+    expect(off.e.getUserStats().glints).toBe(0);
+    expect(off.e.getUserStats().lit).toBeGreaterThan(0);
+  });
+  it('haze: uHaze uc sicak-pus satirinin carpani (kaynak metni)', () => {
+    const src = fs.readFileSync(new URL('../src/createEarth.js', import.meta.url), 'utf8');
+    expect((src.match(/\* uHaze;/g) || []).length).toBe(3);
+  });
+});

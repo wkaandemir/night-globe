@@ -26,7 +26,7 @@ export const DEFAULTS = Object.freeze({
   // tersine derece. elevation: ekran duzlemine gore; negatif = kurenin arkasinda.
   light: Object.freeze({ azimuth: 125, elevation: -70 }),
   theme: 'gold',
-  layers: Object.freeze({ stars: true, clouds: true, cities: false, bloom: true }), // cities (NASA taban sehir isiklari) varsayilan KAPALI (11-27); kullanici isiklari setUsers ile
+  layers: Object.freeze({ stars: true, clouds: true, cities: false, bloom: true, haze: true, glints: true }), // cities (NASA taban sehir isiklari) varsayilan KAPALI (11-27); kullanici isiklari setUsers ile
 });
 
 export function latLonToVec3(lat, lon) {
@@ -171,6 +171,8 @@ export function resolveConfig(cfg = {}) {
       clouds: !!layers.clouds,
       cities: !!layers.cities,
       bloom: !!layers.bloom,
+      haze: !!layers.haze,
+      glints: !!layers.glints,
     },
     users: resolveUsers(c.users), // dilim 4b: kullanici isiklari ayarlari
     autoRotate: resolveAutoRotate(c.autoRotate), // otomatik donus: { enabled (varsayilan false), speed (derece/sn), resumeMs }
