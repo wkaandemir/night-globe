@@ -1,0 +1,12 @@
+node_modules/
+dist/
+out/
+*.log
+.DS_Store
+__pycache__/
+*.pyc
+
+.claude/
+DURUM.md
+NOTES.local.md
+CLAUDE.local.md

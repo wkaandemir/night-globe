@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>night-globe demo</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+      #earth { width: 100vw; height: 100vh; }
+      /* Dilim 4a: gezinme ipucu + sifirla (canvas'in ustunde, jestleri canvas'a gecirmez) */
+      #nav { position: fixed; left: 12px; bottom: 12px; display: flex; gap: 10px; align-items: center;
+        font: 13px/1.3 system-ui, sans-serif; color: rgba(255, 240, 220, 0.8); text-shadow: 0 0 6px #000; }
+      #nav button { font: inherit; color: inherit; background: rgba(0, 0, 0, 0.55); padding: 6px 12px;
+        border: 1px solid rgba(255, 240, 220, 0.35); border-radius: 6px; cursor: pointer; }
+      #nav button:hover { background: rgba(255, 240, 220, 0.15); }
+      /* Dilim 4b: kullanici sayisi kaydiricisi (sol-ust; #nav sol-altta, 390 px'de cakismaz) */
+      /* Dilim 4c: sol-ust panel kutusu; kullanici kaydiricisi ve isik dugmeleri alt alta (cakismaz, 390 px'de tasmaz) */
+      #panels { position: fixed; left: 12px; top: 12px; width: min(300px, calc(100vw - 24px)); display: flex;
+        flex-direction: column; gap: 8px; }
+      #users, #geo { box-sizing: border-box; width: 100%;
+        padding: 8px 12px; background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(255, 240, 220, 0.35); border-radius: 6px;
+        font: 13px/1.35 system-ui, sans-serif; color: rgba(255, 240, 220, 0.85); text-shadow: 0 0 6px #000; }
+      #geo { display: flex; align-items: center; gap: 6px; }
+      #geo label { display: flex; align-items: center; gap: 5px; cursor: pointer; margin-right: 8px; }
+      #users button { font: inherit; color: inherit; background: rgba(0, 0, 0, 0.55); padding: 4px 10px; margin-top: 6px;
+        border: 1px solid rgba(255, 240, 220, 0.35); border-radius: 6px; cursor: pointer; }
+      #users button:hover { background: rgba(255, 240, 220, 0.15); }
+      #users button:disabled { opacity: 0.5; cursor: default; }
+      #users .err { display: block; color: #ffb4a0; font-size: 12px; margin-top: 4px; }
+      #users label { display: flex; justify-content: space-between; gap: 8px; }
+      #users input { width: 100%; margin: 6px 0 2px; }
+      #users small { display: block; opacity: 0.65; font-size: 11px; }
+    </style>
+  </head>
+  <body>
+    <div id="earth"></div>
+    <div id="nav"><span id="hint">drag to rotate, scroll to zoom, double-click to fly</span><button id="reset" type="button">Reset</button></div>
+    <div id="panels">
+      <div id="users">
+        <label for="ucount"><span>Users</span><b id="uval">0</b></label>
+        <input id="ucount" type="range" min="0" max="1000" step="1" value="0" aria-label="Number of users (0 - 10,000)" />
+        <label><span>lit locations:</span><b id="dval">0</b></label>
+        <button id="reseed" type="button">Reshuffle</button>
+        <span id="uerr" class="err" role="alert" hidden></span>
+        <small>Test data: positions are random, weighted by population; not real users.</small>
+      </div>
+      <div id="geo" role="group" aria-label="City names">
+        <label><input id="gn" type="checkbox" />city names</label>
+      </div>
+    </div>
+    <script type="module">
+      import { createEarth } from '../src/createEarth.js';
+      import { loadWeights, createRandomUsers } from './randomUsers.js';
+
+      // Varsayilan kadraj: TAM KURE (zoom 0.76, offset 0 0.98 cok yakin geldi, 0.88/0.84 denendi, 0.76 secildi). ?frame=full ayni sey (takma ad).
+      // ?frame=hedef: eski kirpik kadraj (hedef 8, 1672x941 olcumu): disk merkezi (0.9306W, 1.2893H), yaricap 1.0627H.
+      // Kap normal boyutta (sahne = gorunum alani). Kaydirma config.offset ile (camera.setViewOffset).
+      // zoom = yaricap / yarim-yukseklik = 1.0627 * 2 = 2.1254 ; offset = merkez - 0.5.
+      const q = new URLSearchParams(location.search);
+      // ?clean=1: paneller ve ipucu gizli (README hareketli gorseli icin yalniz kure)
+      if (q.get('clean') === '1') document.getElementById('panels').style.display = document.getElementById('nav').style.display = 'none';
+      const num = (k) => (q.has(k) ? Number(q.get(k)) : undefined);
+      const full = q.get('frame') !== 'hedef'; // hedef disinda her sey (full dahil) tam kure
+
+      const el = document.getElementById('earth');
+      // Dar ekran (< 768 px, dikey): kure alt-sagda, disk buyuk olcude gorunur (limb yayi sol-ust).
+      // Disk: merkez (0.62W, 0.80H), yaricap 0.8W px -> zoom = 0.8W / (H/2).
+      const cw = el.clientWidth || innerWidth || 1024;
+      const ch = el.clientHeight || innerHeight || 768; // kap 0 boyutluyken (gizli panel) NaN uretme
+      const narrow = cw < 768;
+      const nz = (0.8 * cw) / (ch / 2);
+      // Tam kure: disk yaricapi 0.4 * min(W, H) (dar ekranda genislik sinirlar; limb dort yonde ekran icinde).
+      const zoom = num('zoom') ?? (full ? 0.76 * Math.min(1, cw / ch) : narrow ? nz : (num('r') ?? 1.0627) * 2);
+      const offset = full ? { x: 0, y: 0 }
+        : narrow ? { x: (num('cx') ?? 0.62) - 0.5, y: (num('cy') ?? 0.8) - 0.5 }
+        : { x: (num('cx') ?? 0.9306) - 0.5, y: (num('cy') ?? 1.2893) - 0.5 };
+
+      const pick = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+      const cfg = { zoom, offset };
+      // Demo merkezi hedefe gore (Avrupa/Akdeniz); kutuphane varsayilani -2/40 kalir.
+      // Dilim 2: hedef (8)'deki 4 isaret noktasina (Cebelitarik, Sicilya, Kahire, Istanbul) disk sabitken
+      // en kucuk kareler izgara aramasi: lat 12, lon 45, tilt -12 (RMS ~83 px; hedef fiziksel kure degil).
+      // Dilim 2b: hedef cografyasi fiziksel kureden kucuk cizilmis; geoScale 0.6 ile 7 isaret noktasina
+      // (scripts/kadraj_fit.py) en kucuk kareler: lat -4, lon 52, tilt -8 (RMS ~28 px; geoScale 1'de ~86 px).
+      cfg.center = { lat: num('lat') ?? -4, lon: num('lon') ?? 52 };
+      cfg.tilt = num('tilt') ?? -8;
+      // demo gercek kure (geoScale 1) kullanir; hedef (8) karsilastirmasi icin ?geo=0.6.
+      cfg.geoScale = num('geo') ?? 1;
+      // Gece ornek: referans 1'deki gibi sag kenarda cok hafif sicak kenar (isik azimutu sag; ?az= ile degisir).
+      cfg.light = pick({ azimuth: num('az') ?? -8, elevation: num('el') });
+      const layers = {};
+      for (const k of ['stars', 'clouds', 'cities', 'bloom']) if (q.has(k)) layers[k] = q.get(k) !== '0';
+      // Sehir adlari: kutuphane varsayilani kapali, demo da KAPALI (11-30 vitrin). ?names=1 acar. (Sinir katmani 11-27'de kaldirildi.)
+      layers.cityNames = q.get('names') === '1';
+      cfg.layers = layers;
+      // Otomatik donus: demo varsayilan ACIK (kutuphane varsayilani kapali). ?rotate=0 kapatir, ?spin=<derece/sn> hiz.
+      cfg.autoRotate = { enabled: q.get('rotate') !== '0', speed: num('spin') ?? 4 };
+      // Gece ornek: isik modu dugmeleri ve ?light kalkti; kutuphane varsayilani gece.
+
+      // ?quality=auto|high|medium|low: kalite kademesi (varsayilan auto: yavas cihazda kademe asagi).
+      if (q.has('quality')) cfg.quality = q.get('quality');
+      // ?patch=0 yakin zoom NASA 500 m gece yamasini kapatir (once/sonra karsilastirma, olcum).
+      if (q.get('patch') === '0') cfg.nightPatch = false;
+
+      let earth;
+      try {
+        earth = createEarth(el, cfg, { assetBase: '../textures/' });
+      } catch (e) {
+        window.__earthError = String(e);
+        throw e;
+      }
+      // Dilim 3: ornek isaretci (?overlay=0 ile kapali). Koordinatlar sehir merkezleri (yaklasik).
+      const C = {
+        istanbul: { lat: 41.01, lon: 28.98 }, kahire: { lat: 30.04, lon: 31.24 }, roma: { lat: 41.9, lon: 12.5 },
+        dubai: { lat: 25.2, lon: 55.27 },
+      };
+      // Cift ad olmasin (11-27): geo sehir adlari (Cairo, ISTANBUL...) acikken ayni sehirlerin demo isaretcileri gizli;
+      // adlar kapaliyken (?names=0 ya da onay kutusu) eklenir. window.__earth her durumda kalir.
+      const DEMO_MARKERS = [['ist', C.istanbul, 'Istanbul'], ['kah', C.kahire, 'Cairo'], ['rom', C.roma, 'Rome'], ['dub', C.dubai, 'Dubai']];
+      const syncDemoMarkers = () => {
+        const on = q.get('overlay') === '1' && !earth.getGeo().cityNames; // ornek isaretciler yalniz ?overlay=1 (vitrin: varsayilan kapali)
+        for (const [id, c, label] of DEMO_MARKERS) { if (on) earth.addMarker({ id, ...c, label }); else earth.removeMarker(id); }
+      };
+      if (q.get('overlay') !== '0') {
+        window.__earth = earth; // test/olcum kancasi; isaretciler yalniz ?overlay=1 ile eklenir
+        syncDemoMarkers();
+      }
+      // Gece ornek: kaydirici 0 - 10.000 kullanici; her kullanici nufusa agirlikli rastgele bir konuma duser
+      // (demo/randomUsers.js, agirlik = NASA gece dokusu). Sabit tohum: artinca yeni nokta eklenir, azalinca son eklenenler cikar.
+      // "Yeniden dagit" yeni tohum. TEST VERISI, gercek kullanici degil. Kaydirici karesel: s/1000 -> 10000 * (s/1000)^2.
+      const usersMax = 10000;
+      const usersFor = (s) => Math.round(usersMax * (s / 1000) ** 2);
+      const sliderFor = (n) => Math.round(1000 * Math.sqrt(Math.min(n, usersMax) / usersMax));
+      const ucount = document.getElementById('ucount');
+      const uval = document.getElementById('uval');
+      const dval = document.getElementById('dval');
+      const uerr = document.getElementById('uerr');
+      const reseed = document.getElementById('reseed');
+      let seed = Number.isFinite(num('seed')) ? num('seed') : 20261128;
+      let gen = null, cdf = null, pending = 0;
+      const defaultUsers = 3000; // vitrin varsayilani (11-30); ?users=0 bos gece
+      let wantN = q.has('users') && Number.isFinite(num('users')) && num('users') >= 0 ? Math.min(Math.round(num('users')), usersMax) : defaultUsers;
+      ucount.value = String(sliderFor(wantN));
+      function applyUsers() {
+        pending = 0;
+        uval.textContent = wantN.toLocaleString('en-US');
+        if (!gen) return; // agirlik dokusu henuz yok (ya da yuklenemedi): kullanici uretilmez
+        earth.setUsers(gen.points(wantN));
+        const u = earth.getUserStats();
+        dval.textContent = u.lit.toLocaleString('en-US');
+        window.__users = { n: wantN, lit: u.lit, glints: u.glints, seed };
+      }
+      window.__genPoints = (n) => gen?.points(n) ?? []; // olcum betigi icin
+      const schedule = () => { if (!pending) pending = requestAnimationFrame(applyUsers); };
+      ucount.addEventListener('input', () => { wantN = usersFor(Number(ucount.value)); uval.textContent = wantN.toLocaleString('en-US'); schedule(); });
+      reseed.addEventListener('click', () => { if (!cdf) return; seed = (seed * 1103515245 + 12345) >>> 0; gen = createRandomUsers(cdf, seed); schedule(); });
+      reseed.disabled = true;
+      ucount.disabled = true;
+      applyUsers();
+      // ?wurl= yalniz test icin: agirlik dokusu adresi (hata senaryosu)
+      window.__usersReady = loadWeights(q.get('wurl') ?? '../textures/earth-night-2k.jpg')
+        .then((c) => { cdf = c; gen = createRandomUsers(cdf, seed); ucount.disabled = reseed.disabled = false; applyUsers(); })
+        .catch((e) => {
+          // Sessiz hata yok: duz dagitima dusulmez (okyanusa nokta konmaz); kaydirici kapali kalir, hata gorunur.
+          uerr.textContent = 'Population weight texture failed to load; test users could not be generated.';
+          uerr.hidden = false;
+          window.__usersError = String(e);
+          console.error(e);
+        });
+      const gn = document.getElementById('gn');
+      const gsync = () => { gn.checked = earth.getGeo().cityNames; };
+      gn.addEventListener('change', () => { earth.setGeo({ cityNames: gn.checked }); gsync(); syncDemoMarkers(); });
+      gsync();
+      document.getElementById('reset').addEventListener('click', () => earth.resetView());
+      // ?perf=1: telefonda kare suresi gostergesi (son 10 sn). ?perf yokken hicbir sey eklenmez (kutu, stil, dongu, modul).
+      // Kod demo/perfBox.js (+ perfStats.js): lazy parca, cekirdek gzip'e girmez.
+      if (q.get('perf') === '1') import('./perfBox.js').then((m) => m.mountPerfBox(earth)).catch((e) => console.error(e));
+      earth.ready
+        .then(() => {
+          window.__earthInfo = { night: earth.nightVariant, maxTex: earth.renderer.capabilities.maxTextureSize };
+          console.log('earthInfo', JSON.stringify(window.__earthInfo));
+          // Hata ayiklama: ?hide=atmo|sprite ile bir katmani gizle
+          const hide = q.get('hide');
+          if (hide) {
+            earth.scene.traverse((o) => {
+              if (hide === 'atmo' && o.material?.side === 1 && o.material?.blending === 2) o.visible = false;
+              if (hide === 'sprite' && o.userData.flare) o.visible = false;
+            });
+            earth.render();
+          }
+        })
+        .then(() => requestAnimationFrame(() => { window.__earthReady = true; }))
+        .catch((e) => { window.__earthError = String(e); console.error(e); });
+    </script>
+  </body>
+</html>

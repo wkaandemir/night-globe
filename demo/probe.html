@@ -1,0 +1,1826 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <title>night-globe probe: dispose / sizinti</title>
+    <style>html, body { margin: 0; background: #000; } .k { width: 320px; height: 180px; }</style>
+  </head>
+  <body>
+    <div id="a" class="k"></div>
+    <script type="module">
+      // Tarayici probu (scripts/probe.mjs calistirir). Her kontrol {ad, gecti, ayrinti} doner.
+      // 2g sayisal olcutleri SwiftShader'a ozgu regresyon alarmidir, hedef uyum kaniti DEGILDIR. Renderer dizesi
+      // (WEBGL_debug_renderer_info) "SwiftShader" icermiyorsa 2g kontrolleri {skipped: true, ayrinti: "ATLANDI: ..."} doner;
+      // scripts/probe.mjs bunu fail saymaz, "x/y (z atlandi)" yazar.
+      import { createEarth as createEarthRaw } from '../src/createEarth.js';
+      // Prob kalite kademesine bagli olmaz (kare suresi flakiness'i yok): config.quality varsayilan 'high', ?quality= ile degisir.
+      const QUALITY = new URLSearchParams(location.search).get('quality') ?? 'high';
+      const createEarth = (el, c, o) => createEarthRaw(el, c !== null && typeof c === 'object' && !Array.isArray(c) ? { quality: QUALITY, ...c } : c === undefined ? { quality: QUALITY } : c, o);
+      import * as THREE from 'three';
+      import { projectToNdc, latLonToVec3, cameraDistanceForZoom, geoRemap } from '../src/math.js';
+      // Gorsel tur 4 olcumu: test/tur4-referans.test.js hedef resimde (8).png AYNI fonksiyonu kosar (referans esikleri gecer).
+      import { olcTur4, degerlendirGece, GEO as TUR4_GEO } from '../test/tur4-olcum.js';
+
+      // Sayaclar (DUZELT tur 1): GPU'ya yuklenmemis doku info.memory'ye girmez; bu yuzden
+      // dispose cagrisi ve loader URL'si dogrudan sayilir.
+      const imgDisposed = new Set();
+      const origDispose = THREE.Texture.prototype.dispose;
+      THREE.Texture.prototype.dispose = function () {
+        if (this.image instanceof HTMLImageElement || (typeof ImageBitmap !== 'undefined' && this.image instanceof ImageBitmap)) imgDisposed.add(this);
+        return origDispose.call(this);
+      };
+      const urls = [];
+      let failPart = null;
+      // Doku yerine gecen url'ler (2f bulut yolu probu): gunduz/gece 1x1 siyah, bulut 1024x512 saydam.
+      let texOverride = null;
+      const origLoad = THREE.TextureLoader.prototype.load;
+      THREE.TextureLoader.prototype.load = function (url, ...rest) {
+        urls.push(url);
+        if (failPart && url.includes(failPart)) url = url.replace(/[^/]+$/, 'yok-404.png');
+        if (texOverride) {
+          if (url.includes('earth-blue-marble')) url = texOverride.day || texOverride.black;
+          else if (url.includes('earth-night-')) url = texOverride.night || texOverride.black;
+          else if (url.includes('clouds')) url = texOverride.clear;
+        }
+        return origLoad.call(this, url, ...rest);
+      };
+      let roDisconnects = 0;
+      const origDisc = ResizeObserver.prototype.disconnect;
+      ResizeObserver.prototype.disconnect = function () { roDisconnects++; return origDisc.call(this); };
+      const nightUrl = () => urls.filter((u) => u.includes('earth-night-')).pop() || '';
+      const cloudUrl = () => urls.filter((u) => u.includes('clouds')).pop() || '';
+
+      const results = [];
+      const check = (ad, gecti, ayrinti = '') => results.push({ ad, gecti: !!gecti, ayrinti: String(ayrinti) });
+      const el = document.getElementById('a');
+      const mem = (r) => ({ ...r.info.memory });
+      // Cizilebilir nesne sayisi (bos Group sayilmaz; GPU kaynagi tutmaz).
+      const drawables = (scene) => { let n = 0; scene.traverse((o) => { if (o.isMesh || o.isPoints) n++; }); return n; };
+
+      async function run() {
+        // 1) Ayni kapta ikinci cagri acik hata verir; dispose sonrasi kap yeniden kullanilir.
+        const e1 = createEarth(el, { layers: { bloom: true } }, { assetBase: '../textures/' });
+        let msg = '';
+        try { createEarth(el); } catch (e) { msg = String(e.message || e); }
+        check('ayni kap ikinci cagri hata', /zaten/.test(msg), msg);
+        check('ikinci cagri canvas eklemez', el.querySelectorAll('canvas').length === 1, el.querySelectorAll('canvas').length);
+        await e1.ready;
+        check('ready sonrasi sahne dolu', drawables(e1.scene) >= 5, drawables(e1.scene));
+        check('ready sonrasi en az bir kare', e1.renderer.info.render.frame > 0, e1.renderer.info.render.frame);
+        const gl1 = e1.renderer.getContext();
+        const rd0 = roDisconnects;
+        e1.dispose();
+        check('dispose: ResizeObserver.disconnect cagrildi', roDisconnects === rd0 + 1, roDisconnects - rd0);
+        const m1 = mem(e1.renderer);
+        check('dispose: geometri 0', m1.geometries === 0, JSON.stringify(m1));
+        check('dispose: doku + bloom hedefleri 0', m1.textures === 0, JSON.stringify(m1));
+        check('dispose: forceContextLoss (context kayip)', gl1.isContextLost(), gl1.isContextLost());
+        check('dispose: canvas kaldirildi', el.querySelectorAll('canvas').length === 0, el.querySelectorAll('canvas').length);
+        e1.dispose(); // iki kez cagrilabilir, hata yok
+        check('dispose iki kez guvenli', true);
+
+        // 2) ready oncesi dispose: ready mesh/doku eklemez, render etmez.
+        const e2 = createEarth(el, {}, { assetBase: '../textures/' });
+        const d2 = imgDisposed.size;
+        e2.dispose();
+        let r2;
+        try { r2 = await e2.ready; } catch (e) { r2 = e; }
+        check('erken dispose: sahnede mesh/nokta yok', drawables(e2.scene) === 0, drawables(e2.scene));
+        check('erken dispose: kare cizilmedi', e2.renderer.info.render.frame === 0, e2.renderer.info.render.frame);
+        check('erken dispose: yuklenen 3 doku (gunduz, gece, bulut) dispose edildi', imgDisposed.size - d2 === 3, imgDisposed.size - d2);
+
+        // 2b) Bir doku (gece) 404: ready reddedilir, yuklenmis 2 doku (gunduz, bulut) dispose edilir.
+        failPart = 'earth-night-';
+        const e3 = createEarth(el, {}, { assetBase: '../textures/' });
+        const d3 = imgDisposed.size;
+        let rej = false;
+        try { await e3.ready; } catch (e) { rej = true; }
+        failPart = null;
+        check('404: ready reddedildi', rej, rej);
+        check('404: yuklenen 2 doku dispose edildi', imgDisposed.size - d3 === 2, imgDisposed.size - d3);
+        e3.dispose();
+
+        // 2b2) Bulut dokusu 404 (11-29): kure BULUTSUZ acilir, onerror TAM 1 kez, ready cozulur, bulut katmani yok, dispose temiz.
+        failPart = 'clouds';
+        const e3b = createEarth(el, {}, { assetBase: '../textures/' });
+        const cErrs = [];
+        e3b.onerror = (x) => cErrs.push(String(x && x.message || x));
+        let cRes = false;
+        try { await e3b.ready; cRes = true; } catch (e) { cRes = false; }
+        failPart = null;
+        let cCloud = false, cEarth = false;
+        e3b.scene.traverse((o) => { if (o.material && o.material.uniforms && o.material.uniforms.cloudMap) cCloud = true; if (o.material && o.material.uniforms && o.material.uniforms.dayMap) cEarth = true; });
+        check('bulut 404: ready cozulur, onerror 1 kez (dosya adi), bulut katmani yok, kure var, kare cizilir',
+          cRes && cErrs.length === 1 && /clouds/.test(cErrs[0]) && !cCloud && cEarth && e3b.renderer.info.render.frame >= 1, JSON.stringify({ cRes, cErrs, cCloud, cEarth }));
+        e3b.dispose();
+
+        // 2c) Gece dokusu varyanti loader URL'sinde: kap 320 px -> 2k, kap 1280 px -> 8k (GPU >= 8192 ise).
+        const e4 = createEarth(el, {}, { assetBase: '../textures/' });
+        check('varyant: 320 px kap -> earth-night-2k', /earth-night-2k/.test(nightUrl()), nightUrl());
+        check('bulut dokusu: 320 px kap -> nasa-clouds-2048.jpg (tek NASA dokusu; eski 2k/4k bulut varyanti kalkti)', /nasa-clouds-2048.jpg$/.test(cloudUrl()), cloudUrl());
+        await e4.ready.catch(() => {});
+        e4.dispose();
+        const wide = document.createElement('div');
+        wide.style.cssText = 'width:1280px;height:200px';
+        document.body.appendChild(wide);
+        const e5 = createEarth(wide, {}, { assetBase: '../textures/' });
+        const mt = e5.renderer.capabilities.maxTextureSize;
+        check('varyant: 1280 px kap -> earth-night-8k (maxTex ' + mt + ')', mt >= 8192 ? /earth-night-8k/.test(nightUrl()) : /earth-night-2k/.test(nightUrl()), nightUrl());
+        check('bulut dokusu: 1280 px kap -> nasa-clouds-2048.jpg (kap genisligine gore degismez)', /nasa-clouds-2048.jpg$/.test(cloudUrl()), cloudUrl());
+        await e5.ready.catch(() => {});
+        e5.dispose();
+        wide.remove();
+
+        // 2d) geoScale shader baglantisi (dilim 2b). Elle geometri: geoScale 0.5'te ekranda merkezden 20 derece
+        // dogudaki nokta cografi 40 derece doguyu gosterir. Ayni ekran noktasi geoScale 1 + merkez lon 20'de de
+        // lon 40'i gosterir (isik ve normal ayni). A ~ B olmali; A, C'den (geoScale 1, merkez lon 0 = lon 20) farkli.
+        const shotOf = async (cfg) => {
+          const e = createEarth(el, { zoom: 0.8, tilt: 0, light: { azimuth: 0, elevation: 60 },
+            layers: { stars: false, clouds: false, cities: false, bloom: false }, ...cfg }, { assetBase: '../textures/' });
+          await e.ready;
+          const cv = e.renderer.domElement;
+          const c2 = document.createElement('canvas');
+          c2.width = cv.width; c2.height = cv.height;
+          const x2 = c2.getContext('2d');
+          x2.drawImage(cv, 0, 0);
+          const img = x2.getImageData(0, 0, cv.width, cv.height);
+          const dist = cameraDistanceForZoom(0.8, 30);
+          e.dispose();
+          return { img, w: cv.width, h: cv.height, dist };
+        };
+        const A = await shotOf({ geoScale: 0.5, center: { lat: 0, lon: 0 } });
+        const B = await shotOf({ geoScale: 1, center: { lat: 0, lon: 20 } });
+        const Cc = await shotOf({ geoScale: 1, center: { lat: 0, lon: 0 } });
+        // Ornek nokta: lat 0, lon 20 (merkez 0/0, geoScale 1) ekran izdusumu; cevresinde 7x7 yama.
+        const p = projectToNdc(latLonToVec3(0, 20), A.dist, 30);
+        const px = Math.round(A.w / 2 + (p.x * A.h) / 2), py = Math.round(A.h / 2 - (p.y * A.h) / 2);
+        const patch = (S) => {
+          const v = [];
+          for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+            const i = ((py + dy) * S.w + (px + dx)) * 4;
+            v.push(S.img.data[i], S.img.data[i + 1], S.img.data[i + 2]);
+          }
+          return v;
+        };
+        const mad = (a, b) => a.reduce((s, x, i) => s + Math.abs(x - b[i]), 0) / a.length;
+        const dAB = mad(patch(A), patch(B)), dAC = mad(patch(A), patch(Cc));
+        check('geoScale: 0.5 + lon 0 ile 1 + lon 20 ayni cografya (AB < AC/2)', dAB < dAC / 2 && dAC > 4,
+          `AB ${dAB.toFixed(1)} AC ${dAC.toFixed(1)} nokta ${px},${py}`);
+
+        // 2d2) geoScale BULUT yolunda (cloudFrag: geoUv + lensC). Gunduz/gece dokusu siyah, yalniz bulut gorunur.
+        // Bulut dokusu: tek dikey bant (alpha 1), geri kalani saydam. Bant, geoRemap'ten turetilen beklenen doku
+        // boylaminin (u) etrafina konur: A (geoScale 0.5, lon 0) ve B (geoScale 1, lon 20) ayni ekran noktasinda
+        // bant icinde (parlak), C (geoScale 1, lon 0) bant disinda (karanlik) olmali.
+        const mkUrl = (w, h, fill) => {
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          const x = c.getContext('2d'); if (fill) { x.fillStyle = fill; x.fillRect(0, 0, w, h); }
+          return c.toDataURL('image/png');
+        };
+        const texOverride0 = { black: mkUrl(1, 1, '#000'), clear: mkUrl(1024, 512, null) };
+        texOverride = texOverride0;
+        const cloudMesh = (e) => { let m = null; e.scene.traverse((o) => { if (o.isMesh && o.material.uniforms && o.material.uniforms.cloudMap) m = o; }); return m; };
+        const uOf = (s) => { const u = Math.atan2(s.z, -s.x) / (2 * Math.PI); return u - Math.floor(u); };
+        const nWorld = latLonToVec3(0, 20);
+        const cloudShot = async (cfg, uBand, bloom = false) => {
+          const e = createEarth(el, { zoom: 0.8, tilt: 0, light: { azimuth: 0, elevation: 60 },
+            layers: { stars: false, clouds: true, cities: false, bloom }, ...cfg }, { assetBase: '../textures/' });
+          await e.ready;
+          const m = cloudMesh(e);
+          e.scene.updateMatrixWorld(true);
+          const lens = m.worldToLocal(new THREE.Vector3(0, 0, 1)).normalize();
+          const nl = m.worldToLocal(new THREE.Vector3(nWorld.x, nWorld.y, nWorld.z)).normalize();
+          const k = cfg.geoScale;
+          const u = uOf(geoRemap({ x: nl.x, y: nl.y, z: nl.z }, { x: lens.x, y: lens.y, z: lens.z }, k));
+          if (uBand != null) {
+            const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+            const x = c.getContext('2d'); x.fillStyle = '#fff';
+            const half = 0.03 * 1024; // +-10.8 derece
+            for (const sh of [-1024, 0, 1024]) x.fillRect(uBand * 1024 - half + sh, 0, 2 * half, 512);
+            const t = m.material.uniforms.cloudMap.value;
+            t.image = c; t.needsUpdate = true;
+          }
+          e.render();
+          const cv = e.renderer.domElement;
+          const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height;
+          const x2 = c2.getContext('2d'); x2.drawImage(cv, 0, 0);
+          const img = x2.getImageData(0, 0, cv.width, cv.height);
+          const dist = cameraDistanceForZoom(0.8, 30);
+          e.dispose();
+          return { img, w: cv.width, h: cv.height, dist, u };
+        };
+        // Once beklenen u (bant yok): A icin geoRemap sonucu bant merkezi olur.
+        const probeA = await cloudShot({ geoScale: 0.5, center: { lat: 0, lon: 0 } }, null);
+        const uBand = probeA.u;
+        const cA = await cloudShot({ geoScale: 0.5, center: { lat: 0, lon: 0 } }, uBand);
+        const cB = await cloudShot({ geoScale: 1, center: { lat: 0, lon: 20 } }, uBand);
+        const cC = await cloudShot({ geoScale: 1, center: { lat: 0, lon: 0 } }, uBand);
+        const pc = projectToNdc(latLonToVec3(0, 20), cA.dist, 30);
+        const cx = Math.round(cA.w / 2 + (pc.x * cA.h) / 2), cy = Math.round(cA.h / 2 - (pc.y * cA.h) / 2);
+        const lumaAt = (S) => {
+          let s = 0, n = 0;
+          for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+            const i = ((cy + dy) * S.w + (cx + dx)) * 4;
+            s += 0.299 * S.img.data[i] + 0.587 * S.img.data[i + 1] + 0.114 * S.img.data[i + 2]; n++;
+          }
+          return s / n;
+        };
+        const lA = lumaAt(cA), lB = lumaAt(cB), lC = lumaAt(cC);
+        check('bulut geoScale: beklenen u (geoRemap) A=B, C farkli',
+          Math.abs(cB.u - cA.u) < 0.004 && Math.abs(cC.u - cA.u) > 0.04,
+          `uA ${cA.u.toFixed(4)} uB ${cB.u.toFixed(4)} uC ${cC.u.toFixed(4)}`);
+        check('bulut geoScale: A ve B bant icinde (parlak), C disinda (karanlik); yalniz bulut gorunur',
+          lA > 6 && lB > 6 && lA > 4 * lC && lB > 4 * lC && Math.abs(lA - lB) < 0.25 * Math.max(lA, lB),
+          `luma A ${lA.toFixed(1)} B ${lB.toFixed(1)} C ${lC.toFixed(1)} nokta ${cx},${cy}`);
+        // Bulut tonu: bloom:false yolunda cloudFrag tonemapping_fragment yapar, bloom:true'da OutputPass. Gece yuzu (bloom
+        // esiginin altinda, bloom parlamasi yok), ayni bant, ayni nokta.
+        const nightL = { light: { azimuth: 180, elevation: 60 } };
+        const tOff = await cloudShot({ geoScale: 0.5, center: { lat: 0, lon: 0 }, ...nightL }, uBand, false);
+        const tOn = await cloudShot({ geoScale: 0.5, center: { lat: 0, lon: 0 }, ...nightL }, uBand, true);
+        const lOff = lumaAt(tOff), lOn = lumaAt(tOn);
+        check('bloom:false bulut tonu = bloom:true (gece bulutu, fark <= 26; bloom yolu sRGB-uzayi karisim farki yuzunden normal 20.5, tonemapping_fragment silinirse 31.2)',
+          lOff > 6 && Math.abs(lOff - lOn) <= 26, `kapali ${lOff.toFixed(1)} acik ${lOn.toFixed(1)}`);
+        texOverride = null;
+
+        // 2d3) geoScale GECE/SEHIR dokusu yolu (cities:true; earthFrag n/nb geoTex). Elle geometri (geoRemap KULLANILMAZ):
+        // geoScale 0.5'te merkezden 20 derece dogu = cografi lon 40 -> esit-dikdortgen doku u = (40 + 180) / 360.
+        // Gece dokusu: siyah zemin + tek beyaz dikey bant u = 220/360 (+-10.8 derece). Isik karsi tarafta (gece yuzu),
+        // gunduz dokusu siyah: ekranda yalniz sehir isigi. A, B bantta (parlak), C (lon 20 -> u 200/360) disinda.
+        const bandUrl = (u, bg, half = 0.03) => {
+          const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+          const x = c.getContext('2d');
+          x.fillStyle = bg; x.fillRect(0, 0, 1024, 512);
+          x.fillStyle = '#fff'; x.fillRect(u * 1024 - half * 1024, 0, 2 * half * 1024, 512);
+          return c.toDataURL('image/png');
+        };
+        const earthShot = async (cfg, ov) => {
+          texOverride = { black: texOverride0.black, clear: texOverride0.clear, ...ov };
+          const e = createEarth(el, { zoom: 0.8, tilt: 0, ...cfg }, { assetBase: '../textures/' });
+          await e.ready;
+          e.render();
+          const cv = e.renderer.domElement;
+          const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height;
+          const x2 = c2.getContext('2d'); x2.drawImage(cv, 0, 0);
+          const img = x2.getImageData(0, 0, cv.width, cv.height);
+          e.dispose();
+          return { img, w: cv.width, h: cv.height };
+        };
+        const nightBand = bandUrl(220 / 360, '#000');
+        const nl = { azimuth: 180, elevation: 60 };
+        const cityLayers = { stars: false, clouds: false, cities: true, bloom: false };
+        const nA = await earthShot({ geoScale: 0.5, center: { lat: 0, lon: 0 }, light: nl, layers: cityLayers }, { night: nightBand });
+        const nB = await earthShot({ geoScale: 1, center: { lat: 0, lon: 20 }, light: nl, layers: cityLayers }, { night: nightBand });
+        const nC = await earthShot({ geoScale: 1, center: { lat: 0, lon: 0 }, light: nl, layers: cityLayers }, { night: nightBand });
+        const nlA = lumaAt(nA), nlB = lumaAt(nB), nlC = lumaAt(nC);
+        check('sehir/gece dokusu geoScale (cities:true): A ve B bantta (A > 100, B > 40), C disinda (< 20); elle geometri; dogru A 161 / B 60 / C 12, gece dokusu geoUv->vUv mutanti A 42',
+          nlA > 100 && nlB > 40 && nlC < 20,
+          `luma A ${nlA.toFixed(1)} B ${nlB.toFixed(1)} C ${nlC.toFixed(1)}`);
+
+        // 2d4) Mip secimi geoScale ile olceklenir (geoTex dFdx/geoScale). Gunduz dokusu: 4 texel acik / 4 texel koyu dikey
+        // seritler; geoScale 0.5'te dogru mip 2x bulaniktir (dusuk yerel std); /geoScale yoksa serit keskin kalir.
+        const stripes = (() => {
+          const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+          const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 1024, 512);
+          x.fillStyle = '#fff'; for (let i = 0; i < 1024; i += 8) x.fillRect(i, 0, 4, 512);
+          return c.toDataURL('image/png');
+        })();
+        const sA = await earthShot({ geoScale: 0.5, center: { lat: 0, lon: 0 }, light: { azimuth: 0, elevation: 60 },
+          layers: { stars: false, clouds: false, cities: false, bloom: false } }, { day: stripes });
+        const rowStd = (S) => {
+          const v = [];
+          for (let dx = -20; dx <= 20; dx++) { const i = (cy * S.w + (cx + dx)) * 4; v.push(0.299 * S.img.data[i] + 0.587 * S.img.data[i + 1] + 0.114 * S.img.data[i + 2]); }
+          const m = v.reduce((a, b) => a + b, 0) / v.length;
+          return { std: Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / v.length), mean: m };
+        };
+        const rs = rowStd(sA);
+        check('geoScale mip: 0.5 de serit dokusu bulanik (kesit std < 68; normal 55, /geoScale yok mutanti 81)', rs.std < 68, `std ${rs.std.toFixed(2)} ort ${rs.mean.toFixed(1)}`);
+        texOverride = null;
+
+        // 2e) bloom:false yolunda uzay tonu bloom:true ile ayni (skyFrag tonemapping). Sol-ust kose medyan luma.
+        const skyLuma = async (bloom) => {
+          const e = createEarth(el, { layers: { bloom } }, { assetBase: '../textures/' });
+          await e.ready;
+          e.render();
+          const cv = e.renderer.domElement;
+          const c2 = document.createElement('canvas');
+          c2.width = cv.width; c2.height = cv.height;
+          const x2 = c2.getContext('2d');
+          x2.drawImage(cv, 0, 0);
+          const d = x2.getImageData(0, 0, Math.round(cv.width * 0.2), Math.round(cv.height * 0.3)).data;
+          const ls = [];
+          for (let i = 0; i < d.length; i += 4) ls.push(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+          ls.sort((a, b) => a - b);
+          e.dispose();
+          return ls[ls.length >> 1];
+        };
+        const sOff = await skyLuma(false), sOn = await skyLuma(true);
+        check('bloom:false uzay tonu = bloom:true (fark <= 4 luma)', Math.abs(sOff - sOn) <= 4,
+          `kapali ${sOff.toFixed(1)} acik ${sOn.toFixed(1)}`);
+
+        // 2f) bloom:false yolunda YER YUZEYI tonu (earthFrag tonemapping_fragment). Bloom'lu yolda ton eslemeyi
+        // OutputPass yapar; kapali yolda shader yapar. Tum kare luma yuzde-99.5 (aydinlik yuzey) ~ayni olmali.
+        // Olcut = yuzey tonu. Flare hale/cekirdegi bloom:true'da bloom ile parlar (flHaze 0.6: acik 36.4, kapali 27.2;
+        // flHaze 0.42: ~29); bu yuzey tonu degil flare katkisidir. Bu yuzden userData.flare mesh'leri gizlenir (hideFlare).
+        const earthLuma = async (bloom, hideFlare = true) => {
+          const e = createEarth(el, { layers: { stars: false, clouds: false, cities: false, bloom } }, { assetBase: '../textures/' });
+          await e.ready;
+          if (hideFlare) e.scene.traverse((o) => { if (o.userData && o.userData.flare) o.visible = false; });
+          e.render();
+          const cv = e.renderer.domElement;
+          const c2 = document.createElement('canvas');
+          c2.width = cv.width; c2.height = cv.height;
+          const x2 = c2.getContext('2d');
+          x2.drawImage(cv, 0, 0);
+          const d = x2.getImageData(0, 0, cv.width, cv.height).data;
+          const ls = [];
+          for (let i = 0; i < d.length; i += 4) ls.push(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+          ls.sort((a, b) => a - b);
+          e.dispose();
+          return ls[Math.floor(ls.length * 0.995)];
+        };
+        const eOff = await earthLuma(false), eOn = await earthLuma(true);
+        const fOff = await earthLuma(false, false), fOn = await earthLuma(true, false);
+        // Tek gece gorunumu (11-29): parlak mavi limb/kabuk (ngRim, additif) bloom'suz yolda shader icinde ton eslenir, bloom'lu yolda OutputPass'te:
+        // dogal fark 17.9 luma (eski varsayilan <= 6). Olcum iki kosuda ayni; bant olcum +-3 (mutant yeniden olculmedi).
+        check('bloom:false yer yuzeyi tonu ~ bloom:true (flare gizli; yuzde-99.5 luma, fark 17.9 +-3; gece limb additif katmani)', eOn > 20 && Math.abs(Math.abs(eOff - eOn) - 17.9) <= 3,
+          `kapali ${eOff.toFixed(1)} acik ${eOn.toFixed(1)} | flare gorunur: kapali ${fOff.toFixed(1)} acik ${fOn.toFixed(1)}`);
+
+        // 2g) Gorsel tur 3 (bulut isik bandi, sehir rengi, flare): demo kadraji 1672x941, gercek dokular.
+        // Kutular scripts/olcum.py ile ayni (FLARE_BOX, BULUT_BOX, NIL_BOX; LIBYA/IC tur 3 ek olcutleri).
+        // Esikler tur 3 oncesi (2b) ile sonrasi arasina konur.
+        {
+          const big = document.createElement('div');
+          big.style.cssText = 'width:1672px;height:941px';
+          document.body.appendChild(big);
+          // D3: bu referans kadraj zoom 2.125 (> 1.6): sonum acik olsa flare/limb solardi. Bantlar sonumsuz taban cizgisini olcer
+          // (zoomFade:false, D2'de quality 'high'e sabitleme ile ayni kalip); sonum kendi kontrolunde (tur 7 zoom sonumu).
+          const e = createEarth(big, { zoom: 1.0627 * 2, zoomFade: false, offset: { x: 0.9306 - 0.5, y: 1.2893 - 0.5 },
+            center: { lat: -4, lon: 52 }, tilt: -8, geoScale: 0.6, layers: { cities: true } }, { assetBase: '../textures/' });
+          await e.ready;
+          e.render();
+          const cv = e.renderer.domElement;
+          // Renderer kilidi: 2g sayilari SwiftShader'da olculdu; baska renderer'da sayisal kontroller ATLANIR (sessiz gecme yok).
+          const glx = e.renderer.getContext();
+          const dbgExt = glx.getExtension('WEBGL_debug_renderer_info');
+          const rendererStr = String(dbgExt ? glx.getParameter(dbgExt.UNMASKED_RENDERER_WEBGL) : glx.getParameter(glx.RENDERER));
+          const swift = /swiftshader/i.test(rendererStr);
+          const check = (ad, gecti, ayrinti = '') => {
+            if (swift) results.push({ ad, gecti: !!gecti, ayrinti: String(ayrinti) });
+            else results.push({ ad, gecti: true, skipped: true, ayrinti: `ATLANDI: renderer "${rendererStr}" SwiftShader degil (olculen: ${ayrinti})` });
+          };
+          const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height;
+          const x2 = c2.getContext('2d'); x2.drawImage(cv, 0, 0);
+          const d = x2.getImageData(0, 0, cv.width, cv.height).data;
+          const W = cv.width;
+          e.dispose();
+          big.remove();
+          const px = (x, y) => { const i = (y * W + x) * 4; return [d[i], d[i + 1], d[i + 2], 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]]; };
+          const box = ([x0, y0, x1, y1], f) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) f(px(x, y), x, y); };
+          const median = (v) => { v.sort((a, b) => a - b); return v[v.length >> 1]; };
+          // Flare: parlak alan (luma > 240) ve uzaydaki hale rengi (luma 40-120 piksellerinin B/R ortalamasi).
+          // Hale: flare merkezinden (980, 390) 50-90 px halkasi, yalniz uzay pikselleri (kure disi).
+          let f240 = 0, hR = 0, hB = 0, hL = 0, hN = 0, kR = 0, kG = 0;
+          box([820, 280, 1120, 480], (p, x, y) => {
+            if (p[3] > 240) f240++;
+            const r = Math.hypot(x - 980, y - 390);
+            if (Math.hypot(x - 1556, y - 1213) > 1020 && r >= 50 && r < 90) { hR += p[0]; hB += p[2]; hL += p[3]; hN++; }
+            // Cekirdek kenari: 20-35 px halkasi (uzay pikselleri) G/R ortalamasi.
+            if (Math.hypot(x - 1556, y - 1213) > 1020 && r >= 20 && r < 35) { kR += p[0]; kG += p[1]; }
+          });
+          const haleBR = hB / Math.max(hR, 1), haleL = hL / Math.max(hN, 1), kenarGR = kG / Math.max(kR, 1);
+          // Bulut: bulut1 (flare alti isik bandi) medyani; bulut0 (sol limb, bant disi) medyani.
+          const b1 = [], b0 = [];
+          box([900, 450, 1050, 600], (p) => b1.push(p[3]));
+          box([700, 600, 900, 800], (p) => b0.push(p[3]));
+          const m1 = median(b1), m0 = median(b0);
+          // Sert beyaz pul: Libya kutusunda gri (B/R > 0.8) luma > 120 piksel.
+          let gri = 0, gri75 = 0;
+          box([1100, 440, 1300, 600], (p) => { const br = p[2] / Math.max(p[0], 1); if (br > 0.8 && p[3] > 120) gri++; if (br > 0.75 && p[3] > 120) gri75++; });
+          // Sehir: ic kutu (bulut bandi disi) renkli (B/R < 0.8) luma > 110 piksellerinin B/R ortalamasi; Nil luma > 180.
+          let cR = 0, cB = 0, cN = 0, nil = 0;
+          box([1150, 420, 1672, 750], (p) => { if (p[3] > 110 && p[2] / Math.max(p[0], 1) < 0.8) { cR += p[0]; cB += p[2]; cN++; } });
+          box([1300, 560, 1420, 760], (p) => { if (p[3] > 180) nil++; });
+          const cityBR = cB / Math.max(cR, 1);
+          // ===== TEK GECE GORUNUMU: 2g kadrajinin bantlari yeni gorunume gore YENIDEN KALIBRE EDILDI =====
+          // Eski bantlar (tur 3/4 "hedef" gorunumu: gunduz hilali, parlak flare, yordamsal bulut) artik gecerli degil: varsayilan isik modu gece,
+          // flare gecede sonuk ve kamera egik (zoom 2.125 > 1.3), bulut NASA dokusu. Her bant = SwiftShader olcumu (iki kosuda ayni piksel) +- pay.
+          // Kutu/halka geometrisi ayni kaldi (scripts/olcum.py kutulari); olculen sey artik yeni gorunumdur.
+          // Flare: gece payi yildiz 0, teget 0, hale 0.35 x taban ve egimde (1 - egim) ile soner -> parlak alan yok.
+          check('gece flare: parlak alan luma>240 piksel <= 10 (olcum 0; eski varsayilan 560-830; flare gece payi artarsa kirmizi)', f240 <= 10, `${f240}`);
+          // Hale halkasi (50-90 px, uzay pikselleri): flare halesi gecede yok -> yalniz uzay zemini (notr gri). luma 11.0 +-%5, B/R 1.00 +-0.02.
+          check('gece flare: hale 50-90 px halkasi uzay zemini luma 11.0 +-%5 ve B/R 1.00 +-0.02 (flare halesi renk katmiyor; eski varsayilan luma > 68, B/R 0.67-0.70)',
+            Math.abs(haleL - 11.0) <= 0.55 && Math.abs(haleBR - 1.0) <= 0.02, `luma ${haleL.toFixed(1)} B/R ${haleBR.toFixed(3)} n ${hN}`);
+          check('gece flare: cekirdek kenari 20-35 px halkasi G/R 1.00 +-0.02 (uzay zemini; eski varsayilan 0.79-0.93)', Math.abs(kenarGR - 1.0) <= 0.02, `G/R ${kenarGR.toFixed(3)}`);
+          // NASA bulut dokusu, gece (ngCloud, ngCloudA 0.40): bulut1 (isik bandi kutusu) 13.2 +-%7, bulut0 (sol limb kutusu) 23.9 +-%7 (once 0.72: 13.1 / 24.0).
+          check('gece bulut: bulut1 (isik bandi kutusu) medyan 13.2 +-%7 ve bulut0 (sol limb kutusu) medyan 23.9 +-%7 (NASA dokusu; eski varsayilan 53-80 / < 44.8)',
+            Math.abs(m1 - 13.2) <= 13.2 * 0.07 && Math.abs(m0 - 23.9) <= 23.9 * 0.07, `bulut1 ${m1.toFixed(1)} bulut0 ${m0.toFixed(1)}`);
+          // Libya kutusu: gri (B/R > 0.8) luma > 120 piksel sayisi 4981 +-%5 (once 5166, ngCloudA 0.72); ilik-gri (B/R > 0.75) 5268 +-%5 (eski "sert pul < 50" gunes tarafi gunduz hilaliydi; gece gorunumunde kutu bulutla dolu).
+          check('gece bulut: Libya kutusu gri (B/R>0.8) luma>120 piksel 4981 +-%5 ve ilik-gri (B/R>0.75) 5268 +-%5 (eski varsayilan < 50 / 120-146)',
+            Math.abs(gri - 4981) <= 4981 * 0.05 && Math.abs(gri75 - 5268) <= 5268 * 0.05, `gri ${gri} ilik-gri ${gri75}`);
+          check('gece sehir (cities:true taban isiklari): ic kutu renkli B/R 0.665 +-0.035; Nil luma>180 piksel 1136 +-%5 (eski varsayilan 527-644)',
+            Math.abs(cityBR - 0.665) <= 0.035 && Math.abs(nil - 1136) <= 1136 * 0.05, `B/R ${cityBR.toFixed(3)} n ${cN} Nil ${nil}`);
+
+          // ===== Tur 4 olcumleri (test/tur4-olcum.js olcTur4) yeni gorunumde: bantlar ESIK_GECE (olcum +- pay) =====
+          // Referans test (test/tur4-referans.test.js) eski hedef resmi ESIK ile sinar; bu probe ESIK_GECE ile yeni gorunumu.
+          {
+            const t4 = olcTur4({ data: d, w: W, h: cv.height }, TUR4_GEO.render);
+            for (const c of degerlendirGece(t4)) check(c.ad, c.gecti, c.ayrinti);
+          }
+        }
+
+        // ===== Dilim 3: isaretci, surukleme, sizinti =====
+        // Ortak kadraj: merkez 0/0, tilt 0, geoScale 1 (kure cercevesi = dunya cercevesi), zoom 0.8, dokular siyah
+        // (yalniz isaretci gorunur). Beklenen ekran noktasi elle: latLonToVec3 * yaricap -> projectToNdc.
+        const D3 = { zoom: 0.8, tilt: 0, center: { lat: 0, lon: 0 }, light: { azimuth: 180, elevation: 60 },
+          layers: { stars: false, clouds: false, cities: false, bloom: false } };
+        const dist3 = cameraDistanceForZoom(0.8, 30);
+        const scr = (v, w, h) => { const p = projectToNdc(v, dist3, 30); return { x: w / 2 + (p.x * h) / 2, y: h / 2 - (p.y * h) / 2 }; };
+        const mulV = (v, s) => ({ x: v.x * s, y: v.y * s, z: v.z * s });
+        // Zamanlama sagligi (yuk altinda sahte dusme): setTimeout yerine rAF kareleriyle bekle. Donus rAF'te ilerler;
+        // zamanlayici kare cizilmeden once dolabilir. Esik degerleri sabit, yalniz bekleme yontemi degisti.
+        const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+        // ms dolana kadar kare say (ust sinir 6000 kare), sonra 2 kare daha: son donus adimi kesin calismis olur.
+        const settle = async (ms) => {
+          const t0 = performance.now();
+          for (let i = 0; i < 6000 && performance.now() - t0 < ms; i++) await nextFrame();
+          await nextFrame(); await nextFrame();
+        };
+        // Birakistan ~T/2 sonraki ilk karede okur. Kare T/2'den cok sonra gelirse (yuk) donus bitmis olabilir:
+        // deney tekrarlanir (regrab ile poz geri kurulur), en cok 8 deneme.
+        const midSample = async (T, release, read, regrab) => {
+          let last;
+          for (let i = 0; i < 8; i++) {
+            const t0 = performance.now();
+            release();
+            let el = 0, v;
+            do { await nextFrame(); el = performance.now() - t0; v = read(); } while (el < T / 2 && el < 20 * T);
+            last = { v, el, tries: i + 1 };
+            if (el <= T * 0.65) return last;
+            await settle(T * 1.2); regrab();
+          }
+          return last;
+        };
+        const grab = (e) => {
+          const cv = e.renderer.domElement;
+          const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height;
+          const x2 = c2.getContext('2d'); x2.drawImage(cv, 0, 0);
+          return { img: x2.getImageData(0, 0, cv.width, cv.height), w: cv.width, h: cv.height };
+        };
+        // (x, y) cevresinde r yaricapli kare icinde en yuksek kanal degerleri
+        const maxAt = (S, x, y, r = 3) => {
+          let R = 0, G = 0, B = 0, L = 0;
+          for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+            const i = ((Math.round(y) + dy) * S.w + (Math.round(x) + dx)) * 4;
+            const d = S.img.data; const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            if (l > L) { L = l; R = d[i]; G = d[i + 1]; B = d[i + 2]; }
+          }
+          return { R, G, B, L };
+        };
+        texOverride = { black: texOverride0.black, clear: texOverride0.clear };
+
+        // 3a) Isaretci ekrana duser: lat 0 lon 20, r 1.012 (markers.js MARKER_R), kirmizi.
+        {
+          const e = createEarth(el, { ...D3, drag: false }, { assetBase: '../textures/' });
+          await e.ready;
+          e.addMarker({ id: 'k', lat: 0, lon: 20, color: '#ff2020', label: 'Kirmizi' });
+          e.addMarker({ id: 'arka', lat: 0, lon: 180, color: '#20ff20' });
+          const exp = scr(mulV(latLonToVec3(0, 20), 1.012), el.clientWidth, el.clientHeight);
+          const ms = e.markerScreen('k');
+          check('isaretci: markerScreen elle izdusume esit (< 1 px)', Math.hypot(ms.x - exp.x, ms.y - exp.y) < 1 && ms.visible,
+            `api ${ms.x.toFixed(2)},${ms.y.toFixed(2)} elle ${exp.x.toFixed(2)},${exp.y.toFixed(2)}`);
+          const S = grab(e);
+          const m = maxAt(S, exp.x, exp.y);
+          check('isaretci: beklenen pikselde kirmizi nokta (R > 120, R > 2G)', m.R > 120 && m.R > 2 * m.G, JSON.stringify(m));
+          const back = e.markerScreen('arka');
+          check('isaretci: kure arkasi (lon 180) gorunmez', back && back.visible === false, JSON.stringify(back));
+          // Arka isaretcinin izdusumu kure merkezine duser: orada yesil yok
+          const mb = maxAt(S, back.x, back.y);
+          check('isaretci: arka isaretci cizilmez (G < 40)', mb.G < 40, JSON.stringify(mb));
+          const lab = el.querySelector('[data-earth-labels] div');
+          check('isaretci: etiket DOM, metin ve konum (sag-ust, +10/-8 px)', lab && lab.textContent === 'Kirmizi'
+            && /translate\(([\d.]+)px, ([\d.-]+)px\)/.test(lab.style.transform)
+            && Math.abs(Number(RegExp.$1) - (exp.x + 10)) < 1 && Math.abs(Number(RegExp.$2) - (exp.y - 8)) < 1,
+            lab && lab.style.transform);
+          e.removeMarker('k');
+          const m2 = maxAt(grab(e), exp.x, exp.y);
+          check('isaretci: removeMarker sonrasi nokta ve etiket gitti', m2.R < 40 && el.querySelectorAll('[data-earth-labels] div').length === 0, JSON.stringify(m2));
+          e.dispose();
+        }
+
+        // 3a2) geoScale + donuk kadraj: merkez lat 30 (R = Rx(30), birim degil), geoScale 0.5. Cografi merkez (lat 30, lon 0)
+        // bakis ekseninde kalir (geoScale ekseni sabit tutar) -> isaretci ekran merkezinde (W/2, H/2).
+        {
+          const e = createEarth(el, { ...D3, center: { lat: 30, lon: 0 }, geoScale: 0.5, drag: false }, { assetBase: '../textures/' });
+          await e.ready;
+          e.addMarker({ id: 'm', lat: 30, lon: 0 });
+          const s = e.markerScreen('m');
+          check('isaretci geoScale 0.5 + lat 30 kadraj: cografi merkez ekran merkezinde (< 1 px)',
+            Math.hypot(s.x - el.clientWidth / 2, s.y - el.clientHeight / 2) < 1, `${s.x.toFixed(2)},${s.y.toFixed(2)}`);
+          e.dispose();
+        }
+
+        // 3c) Surukleme: 40 px saga = yaw 10 derece (sensitivity 0.25). Merkez isaretci (lat 0 lon 0, r 1.012) elle:
+        // (sin10, 0, cos10) * 1.012. Birakinca returnMs 400 icinde easeOutCubic ile merkeze doner.
+        {
+          const e = createEarth(el, { ...D3, drag: { mode: 'return', sensitivity: 0.25, returnMs: 400 } }, { assetBase: '../textures/' });
+          await e.ready;
+          e.addMarker({ id: 'c', lat: 0, lon: 0 });
+          const W = el.clientWidth, H = el.clientHeight;
+          const c0 = e.markerScreen('c');
+          const cv = e.renderer.domElement;
+          const pe = (t, x, y, tgt) => tgt.dispatchEvent(new PointerEvent(t, { pointerId: 7, button: 0, clientX: x, clientY: y, bubbles: true }));
+          pe('pointerdown', 100, 90, cv);
+          pe('pointermove', 140, 90, window);
+          const c1 = e.markerScreen('c');
+          const exp = scr(mulV({ x: Math.sin(10 * Math.PI / 180), y: 0, z: Math.cos(10 * Math.PI / 180) }, 1.012), W, H);
+          check('surukle: 40 px saga -> yaw 10, isaretci elle konuma (< 1 px)',
+            e.dragPose().yaw === 10 && Math.hypot(c1.x - exp.x, c1.y - exp.y) < 1,
+            `poz ${JSON.stringify(e.dragPose())} api ${c1.x.toFixed(2)} elle ${exp.x.toFixed(2)}`);
+          const fx = maxAt(grab(e), exp.x, exp.y);
+          check('surukle: kare yeniden cizildi (isaretci yeni pikselde)', fx.L > 60, JSON.stringify(fx));
+          // t = T/2: kalan 10 * (1 - 0.875) = 1.25; zamanlama payi ile 0 < kalan < 5. Ilk kare T/2 sonrasi (rAF).
+          const ms3 = await midSample(400, () => pe('pointerup', 140, 90, window), () => e.dragPose().yaw,
+            () => { pe('pointerdown', 100, 90, cv); pe('pointermove', 140, 90, window); });
+          const mid = ms3.v;
+          // Beklenen T/2: 10 * 0.125 = 1.25. Pay: el <= 0.65 T -> en az 10 * 0.35^3 = 0.43. Yarim hiz mutanti (t/2T) 4.2 verir.
+          check('birak: yolda yumusak donus (0.2 < yaw < 2.5 at ~T/2; beklenen 1.25)', mid > 0.2 && mid < 2.5,`${mid.toFixed(3)} (${ms3.el.toFixed(0)} ms, deneme ${ms3.tries})`);
+          await settle(600);
+          const c2 = e.markerScreen('c');
+          check('birak: returnMs sonrasi kadraja dondu (yaw 0, isaretci < 0.5 px)',
+            e.dragPose().yaw === 0 && e.dragPose().pitch === 0 && Math.hypot(c2.x - c0.x, c2.y - c0.y) < 0.5,
+            `poz ${JSON.stringify(e.dragPose())} fark ${Math.hypot(c2.x - c0.x, c2.y - c0.y).toFixed(3)}`);
+          // Uzun surukleme: 800 px * 0.25 = yaw 200; birakista kisa yol (-160) ile doner (200 - 360 = -160).
+          pe('pointerdown', 10, 90, cv);
+          pe('pointermove', 810, 90, window);
+          const yDrag = e.dragPose().yaw;
+          pe('pointerup', 810, 90, window);
+          const yRel = e.dragPose().yaw; // birakis anindaki ilk adim (t ~ 0)
+          check('birak: 200 derece surukleme kisa yoldan doner (birakista yaw ~ -160)', yDrag === 200 && yRel <= -150 && yRel >= -160,
+            `surukle ${yDrag} birak ${yRel.toFixed(2)}`);
+          e.dispose();
+          // drag:false: olay yok sayilir
+          const e2 = createEarth(el, { ...D3, drag: false }, { assetBase: '../textures/' });
+          await e2.ready;
+          pe('pointerdown', 100, 90, e2.renderer.domElement); pe('pointermove', 180, 90, window); pe('pointerup', 180, 90, window);
+          check('surukle kapali (drag:false): poz degismez', e2.dragPose().yaw === 0, JSON.stringify(e2.dragPose()));
+          e2.dispose();
+        }
+
+        // 3d) Sizinti: isaretci + etiket + surukleme -> dispose: pointer dinleyicileri dengede, geometri/doku 0,
+        // etiket katmani kalkti, kap stili geri geldi; dispose sonrasi olay hata vermez, kare cizmez.
+        {
+          const cnt = { add: 0, rem: 0 };
+          const oa = EventTarget.prototype.addEventListener, or = EventTarget.prototype.removeEventListener;
+          EventTarget.prototype.addEventListener = function (t, ...r) { if (/^pointer/.test(t)) cnt.add++; return oa.call(this, t, ...r); };
+          EventTarget.prototype.removeEventListener = function (t, ...r) { if (/^pointer/.test(t)) cnt.rem++; return or.call(this, t, ...r); };
+          const pos0 = el.style.position;
+          const e = createEarth(el, { ...D3 }, { assetBase: '../textures/' });
+          await e.ready;
+          e.addMarker({ id: 'a', lat: 10, lon: 10, label: 'A' });
+          e.addMarker({ id: 'b', lat: -10, lon: 30 });
+          const cv = e.renderer.domElement;
+          const pe = (t, x, tgt) => tgt.dispatchEvent(new PointerEvent(t, { pointerId: 9, button: 0, clientX: x, clientY: 50, bubbles: true }));
+          pe('pointerdown', 50, cv); pe('pointermove', 90, window); pe('pointerup', 90, window); // donus rAF'i calisirken dispose
+          const geoBefore = mem(e.renderer).geometries;
+          e.dispose();
+          const m = mem(e.renderer);
+          EventTarget.prototype.addEventListener = oa; EventTarget.prototype.removeEventListener = or;
+          check('dispose (dilim 3): pointer dinleyicileri eklenen = kaldirilan', cnt.add >= 4 && cnt.add === cnt.rem, `ekle ${cnt.add} kaldir ${cnt.rem}`);
+          check('dispose (dilim 3): isaretci ile geometri 0, doku 0', geoBefore > 0 && m.geometries === 0 && m.textures === 0, `once ${geoBefore} sonra ${JSON.stringify(m)}`);
+          check('dispose (dilim 3): etiket katmani kalkti, kap stili geri', !el.querySelector('[data-earth-labels]') && el.style.position === pos0,
+            `katman ${!!el.querySelector('[data-earth-labels]')} pos '${el.style.position}'`);
+          const f0 = e.renderer.info.render.frame;
+          let err = '';
+          try { pe('pointerdown', 50, cv); pe('pointermove', 120, window); pe('pointerup', 120, window); await new Promise((r) => setTimeout(r, 100)); } catch (x) { err = String(x); }
+          check('dispose (dilim 3): sonrasi olay hata vermez, kare cizilmez', !err && e.renderer.info.render.frame === f0, err || `kare ${f0} -> ${e.renderer.info.render.frame}`);
+        }
+
+        // 3e) Denetci DUZELT tur 1 (dilim 3). Beklenen degerler elle; her kontrol bir mutanti hedefler (out/mutasyon-dilim3.json).
+        {
+          const W = el.clientWidth, H = el.clientHeight;
+          const ev = (t, o, tgt) => tgt.dispatchEvent(new PointerEvent(t, { pointerId: 7, button: 0, clientY: 90, bubbles: true, ...o }));
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+          const overlayObjs = (e) => { const a = []; e.scene.traverse((o) => { if (o.userData.overlay) a.push(o); }); return a; };
+
+          // N7: isaretci geoScale'e uyar. geoScale 0.5, merkez 0/0: cografi lon 40 ekranda eksenden 20 derece (40 * 0.5).
+          {
+            const e = createEarth(el, { ...D3, geoScale: 0.5, drag: false }, { assetBase: '../textures/' });
+            await e.ready;
+            e.addMarker({ id: 'g', lat: 0, lon: 40 });
+            const s = e.markerScreen('g');
+            const exp = scr(mulV({ x: Math.sin(20 * Math.PI / 180), y: 0, z: Math.cos(20 * Math.PI / 180) }, 1.012), W, H);
+            check('3e geoScale 0.5: lon 40 isaretci ekranda 20 derece konumunda (< 1 px)', Math.hypot(s.x - exp.x, s.y - exp.y) < 1,
+              `api ${s.x.toFixed(2)} elle ${exp.x.toFixed(2)}`);
+            e.dispose();
+          }
+
+          // K4: markerScreen y isareti. Enlem 30 (kuzey) isaretci ekran merkezinin USTUNDE (y < H/2) ve elle konuma esit.
+          // Ekvator isaretcileri y simetrik oldugundan isaret hatasini gormez.
+          {
+            const e = createEarth(el, { ...D3, drag: false }, { assetBase: '../textures/' });
+            await e.ready;
+            e.addMarker({ id: 'n30', lat: 30, lon: 0 });
+            const s = e.markerScreen('n30');
+            const exp = scr(mulV({ x: 0, y: Math.sin(30 * Math.PI / 180), z: Math.cos(30 * Math.PI / 180) }, 1.012), W, H);
+            check('3e enlem 30 isaretci ekran merkezinin ustunde (y < H/2) ve elle konuma esit (< 1 px)',
+              s.y < H / 2 && exp.y < H / 2 && Math.hypot(s.x - exp.x, s.y - exp.y) < 1,
+              `api y ${s.y.toFixed(2)} elle ${exp.y.toFixed(2)} merkez ${H / 2}`);
+            e.dispose();
+          }
+
+          // N23, N21, N14, N15, N13: surukleme ayrintilari.
+          {
+            const e = createEarth(el, { ...D3, drag: { mode: 'return', sensitivity: 0.5, returnMs: 400 } }, { assetBase: '../textures/' });
+            await e.ready;
+            const cv = e.renderer.domElement;
+            check('3e surukleme etkin: canvas touch-action pan-y, cursor grab', cv.style.touchAction === 'pan-y' && cv.style.cursor === 'grab',
+              `${cv.style.touchAction} ${cv.style.cursor}`);
+            // sag tus: yok sayilir
+            ev('pointerdown', { button: 2, clientX: 100 }, cv); ev('pointermove', { clientX: 140 }, window); ev('pointerup', { clientX: 140 }, window);
+            check('3e sag tusla surukleme yok sayilir', e.dragPose().yaw === 0, JSON.stringify(e.dragPose()));
+            // baska parmak (pointerId 8) aktif surukmeyi tasimaz; ayni parmak tasir. Duyarlilik 0.5: 40 px -> 20 derece.
+            ev('pointerdown', { clientX: 100 }, cv);
+            ev('pointermove', { pointerId: 8, clientX: 160 }, window);
+            const yOther = e.dragPose().yaw;
+            ev('pointermove', { clientX: 140 }, window);
+            check('3e baska pointerId yok sayilir; sensitivity 0.5 -> 40 px = yaw 20', yOther === 0 && e.dragPose().yaw === 20,
+              `diger ${yOther} ayni ${e.dragPose().yaw}`);
+            ev('pointerup', { pointerId: 8, clientX: 140 }, window);
+            check('3e baska pointerId pointerup birakmaz', e.dragPose().yaw === 20, e.dragPose().yaw);
+            ev('pointerup', { clientX: 140 }, window);
+            const curUp = cv.style.cursor;
+            await settle(500);
+            check('3e birakinca cursor grab; returnMs 400 + 100 ms sonra yaw 0', curUp === 'grab' && e.dragPose().yaw === 0,
+              `cursor ${curUp} yaw ${e.dragPose().yaw}`);
+            // pitch: 20 px asagi * 0.5 = 10 derece; T/2'de kalan 10 * 0.125 = 1.25 (pay: 0 < p < 5)
+            ev('pointerdown', { clientX: 100, clientY: 90 }, cv);
+            ev('pointermove', { clientX: 100, clientY: 110 }, window);
+            const p0 = e.dragPose().pitch;
+            const pm3 = await midSample(400, () => ev('pointerup', { clientX: 100, clientY: 110 }, window), () => e.dragPose().pitch,
+              () => { ev('pointerdown', { clientX: 100, clientY: 90 }, cv); ev('pointermove', { clientX: 100, clientY: 110 }, window); });
+            const pMid = pm3.v;
+            await settle(600);
+            check('3e pitch yumusak doner (surukle 10, ~T/2 0.2 < p < 2.5, beklenen 1.25, sonunda 0)', p0 === 10 && pMid > 0.2 && pMid < 2.5 && e.dragPose().pitch === 0,
+              `${p0} -> ${pMid.toFixed(3)} (${pm3.el.toFixed(0)} ms, deneme ${pm3.tries}) -> ${e.dragPose().pitch}`);
+            // Y6: donus surerken yeni pointerdown donusu durdurur; parmak hareketsizken poz sabit kalir.
+            ev('pointerdown', { clientX: 100 }, cv); ev('pointermove', { clientX: 160 }, window); ev('pointerup', { clientX: 160 }, window);
+            await wait(100);
+            ev('pointerdown', { clientX: 300 }, cv);
+            const yHold = e.dragPose().yaw;
+            await wait(400);
+            check('3e donus sirasinda pointerdown donusu durdurur (poz sabit, cursor grabbing)',
+              yHold > 0 && yHold < 30 && e.dragPose().yaw === yHold && cv.style.cursor === 'grabbing',
+              `tut ${yHold.toFixed(3)} -> ${e.dragPose().yaw.toFixed(3)} ${cv.style.cursor}`);
+            ev('pointerup', { clientX: 300 }, window);
+            await settle(500);
+            // Y1: pointercancel (mobilde pan-y dikey kaydirma) surukmeyi bitirir: cursor grab, sonraki move tasimaz, kadraja doner.
+            ev('pointerdown', { clientX: 100 }, cv); ev('pointermove', { clientX: 140 }, window);
+            const yC = e.dragPose().yaw;
+            ev('pointercancel', { clientX: 140 }, window);
+            const curC = cv.style.cursor;
+            await settle(500);
+            ev('pointermove', { clientX: 200 }, window);
+            check('3e pointercancel surukmeyi bitirir (cursor grab, sonra move tasimaz, poz 0,0)',
+              yC === 20 && curC === 'grab' && e.dragPose().yaw === 0 && e.dragPose().pitch === 0,
+              `surukle ${yC} cursor ${curC} poz ${JSON.stringify(e.dragPose())}`);
+            // Ikinci parmak pointerdown'u active'i devralir (son parmak kazanir): ilk parmak (id 7) tasimaz, ikinci (id 8) tasir.
+            ev('pointerdown', { pointerId: 7, clientX: 100 }, cv);
+            ev('pointerdown', { pointerId: 8, clientX: 300 }, cv);
+            ev('pointermove', { pointerId: 7, clientX: 140 }, window);
+            const y7 = e.dragPose().yaw;
+            ev('pointermove', { pointerId: 8, clientX: 340 }, window);
+            const y8 = e.dragPose().yaw;
+            ev('pointerup', { pointerId: 7, clientX: 140 }, window);
+            const yStill = e.dragPose().yaw;
+            ev('pointerup', { pointerId: 8, clientX: 340 }, window);
+            await settle(500);
+            check('3e ikinci parmak pointerdown active devralir (id 7 move yok, id 8 move 40 px = yaw 20, id 7 up birakmaz)',
+              y7 === 0 && y8 === 20 && yStill === 20 && e.dragPose().yaw === 0, `id7 ${y7} id8 ${y8} up7 ${yStill} sonra ${e.dragPose().yaw}`);
+            // Z13: ardisik move'lar son konumdan fark alir (toplanir): 100 -> 120 -> 140 px, sens 0.5 = 10 + 10 = yaw 20 (eski baslangictan olsaydi 30).
+            ev('pointerdown', { clientX: 100 }, cv);
+            ev('pointermove', { clientX: 120 }, window);
+            const yA = e.dragPose().yaw;
+            ev('pointermove', { clientX: 140 }, window);
+            const yB = e.dragPose().yaw;
+            ev('pointerup', { clientX: 140 }, window);
+            await settle(500);
+            check('3e ardisik move son konumdan fark alir (20 px -> yaw 10, 20 px daha -> yaw 20)', yA === 10 && yB === 20 && e.dragPose().yaw === 0, `${yA} ${yB} sonra ${e.dragPose().yaw}`);
+            // B1 / H19: dikey ardisik move'lar da son konumdan fark alir: 90 -> 110 -> 130 px, sens 0.5 = pitch 10, sonra 20
+            // (active.y guncellenmezse ikinci move baslangictan 40 px sayilir: 10 + 20 = 30).
+            ev('pointerdown', { clientX: 100, clientY: 90 }, cv);
+            ev('pointermove', { clientX: 100, clientY: 110 }, window);
+            const pA = e.dragPose().pitch;
+            ev('pointermove', { clientX: 100, clientY: 130 }, window);
+            const pB = e.dragPose().pitch;
+            ev('pointerup', { clientX: 100, clientY: 130 }, window);
+            await settle(500);
+            check('3e ardisik dikey move son konumdan fark alir (20 px -> pitch 10, 20 px daha -> pitch 20, sonra 0)',
+              Math.abs(pA - 10) < 0.01 && Math.abs(pB - 20) < 0.01 && e.dragPose().pitch === 0, `${pA} ${pB} sonra ${e.dragPose().pitch}`);
+            e.dispose();
+          }
+
+          // N17: kure arkasindaki isaretcinin etiketi gizli, ondeki gorunur.
+          {
+            const e = createEarth(el, { ...D3, drag: false }, { assetBase: '../textures/' });
+            await e.ready;
+            e.addMarker({ id: 'on', lat: 0, lon: 10, label: 'On' });
+            e.addMarker({ id: 'arka', lat: 0, lon: 180, label: 'Arka' });
+            const labs = [...el.querySelectorAll('[data-earth-labels] div')];
+            const op = (t) => labs.find((d) => d.textContent === t)?.style.opacity;
+            check('3e arka isaretci etiketi gizli (opacity 0), ondeki 1', op('Arka') === '0' && op('On') === '1', `on ${op('On')} arka ${op('Arka')}`);
+            // Etiket ofseti: isaretci ekran noktasinin 10 px sagi, 8 px ustu.
+            const s = e.markerScreen('on');
+            const tr = labs.find((d) => d.textContent === 'On')?.style.transform;
+            const [tx, ty] = (tr.match(/-?[\d.]+/g) || []).map(Number);
+            check('3e etiket isaretcinin 10 px sagi, 8 px ustunde (< 0.06 px)', Math.abs(tx - (s.x + 10)) < 0.06 && Math.abs(ty - (s.y - 8)) < 0.06,
+              `${tr} / isaretci ${s.x.toFixed(2)},${s.y.toFixed(2)}`);
+            // Y3: ayni id ikinci kez -> eski etiket silinir, tek etiket (yeni metin).
+            e.addMarker({ id: 'on', lat: 0, lon: 12, label: 'On2' });
+            const texts = [...el.querySelectorAll('[data-earth-labels] div')].map((d) => d.textContent);
+            check('3e ayni id ile addMarker: tek etiket (eski silindi)', texts.length === 2 && texts.includes('On2') && !texts.includes('On'),
+              JSON.stringify(texts));
+            e.dispose();
+          }
+
+          // Denetci tur 3: G8b (sayisal id ile remove), G9 (ayni id iki kez), G8 (remove donus degeri). Beklenenler elle.
+          {
+            const e = createEarth(el, { ...D3, drag: false }, { assetBase: '../textures/' });
+            await e.ready;
+            const markerObjs = () => overlayObjs(e).filter((o) => o.userData.overlay === 'marker');
+            const nVerts = () => markerObjs().reduce((a, o) => a + o.geometry.attributes.position.count, 0);
+            const labelTexts = () => [...el.querySelectorAll('[data-earth-labels] div')].map((d) => d.textContent);
+            const dir = (lonDeg) => scr(mulV({ x: Math.sin(lonDeg * Math.PI / 180), y: 0, z: Math.cos(lonDeg * Math.PI / 180) }, 1.012), W, H);
+            // G9: ayni id ikinci kez -> tek nokta (1 kose), yeni konum (lon 25), tek etiket.
+            e.addMarker({ id: 'dup', lat: 0, lon: 10, label: 'D1' });
+            e.addMarker({ id: 'dup', lat: 0, lon: 25, label: 'D2' });
+            const sd = e.markerScreen('dup'), xd = dir(25);
+            check('3e ayni id iki kez addMarker: 1 nokta, yeni konum (< 1 px), tek etiket',
+              nVerts() === 1 && Math.hypot(sd.x - xd.x, sd.y - xd.y) < 1 && labelTexts().length === 1 && labelTexts()[0] === 'D2',
+              `kose ${nVerts()} api ${sd.x.toFixed(2)} elle ${xd.x.toFixed(2)} etiket ${JSON.stringify(labelTexts())}`);
+            // G8b: sayisal id. addMarker({id: 7}) anahtari '7'; removeMarker(7) noktayi ve etiketi siler.
+            const rid = e.addMarker({ id: 7, lat: 10, lon: -20, label: 'Yedi' });
+            const both = nVerts() === 2 && e.markerScreen(7) !== null && e.markerScreen('7') !== null && labelTexts().includes('Yedi');
+            const rr = e.removeMarker(7);
+            check('3e sayisal id: removeMarker(7) true doner, nokta ve etiket gider',
+              rid === '7' && both && rr === true && nVerts() === 1 && !labelTexts().includes('Yedi') && e.markerScreen(7) === null,
+              `id ${rid} once ${both} donus ${rr} kose ${nVerts()} etiket ${JSON.stringify(labelTexts())}`);
+            // G8: donus degeri. Olmayan id false; ikinci silme false; son silme true ve nokta nesnesi kalmaz.
+            const r2 = e.removeMarker(7), r3 = e.removeMarker('yok'), r4 = e.removeMarker('dup');
+            check('3e removeMarker donusu: olmayan id false, ikinci silme false, var olan true; sonunda isaretci nesnesi yok',
+              r2 === false && r3 === false && r4 === true && markerObjs().length === 0 && labelTexts().length === 0,
+              `${r2} ${r3} ${r4} nesne ${markerObjs().length}`);
+            e.dispose();
+          }
+
+          // Yurutucu tur 3 (Z1 Z15 Z8 Z9): dogrulama sinirlari, kap boyutu.
+          {
+            const e = createEarth(el, { ...D3, drag: false }, { assetBase: '../textures/' });
+            await e.ready;
+            const thr = (f) => { try { f(); return 'yok'; } catch (x) { return x.constructor.name; } };
+            const lat = (v) => thr(() => e.addMarker({ id: 'v', lat: v, lon: 0 }));
+            const rl = [lat(91), lat(-91), lat(90), lat(-90)];
+            check('3e isaretci enlem sinirlari: 91 ve -91 RangeError, 90 ve -90 kabul', rl.join() === 'RangeError,RangeError,yok,yok', rl.join());
+            e.removeMarker('v');
+            const ri = [thr(() => e.addMarker({ id: '', lat: 0, lon: 0 })), thr(() => e.addMarker({ id: null, lat: 0, lon: 0 })), thr(() => e.addMarker({ id: 0, lat: 0, lon: 0 }))];
+            check('3e isaretci id: bos metin ve null TypeError, 0 kabul', ri.join() === 'TypeError,TypeError,yok', ri.join());
+            e.removeMarker(0);
+            e.dispose();
+          }
+          // Z9: kap 320x180 degil: isaretci konumu kap boyutuna gore (merkez isaretci kapin ortasinda), yeniden boyutlandirma sonrasi da.
+          {
+            const box = document.createElement('div');
+            box.style.cssText = 'width:400px;height:250px';
+            document.body.appendChild(box);
+            const e = createEarth(box, { ...D3, drag: false }, { assetBase: '../textures/' });
+            await e.ready;
+            e.addMarker({ id: 'c', lat: 0, lon: 0 });
+            const s1 = e.markerScreen('c');
+            box.style.width = '200px'; box.style.height = '300px';
+            await settle(150);
+            const s2 = e.markerScreen('c');
+            check('3e isaretci konumu kap boyutuna uyar: 400x250 merkez (200,125), yeniden boyut 200x300 merkez (100,150) (< 1 px)',
+              Math.hypot(s1.x - 200, s1.y - 125) < 1 && Math.hypot(s2.x - 100, s2.y - 150) < 1,
+              `ilk ${s1.x.toFixed(1)},${s1.y.toFixed(1)} sonra ${s2.x.toFixed(1)},${s2.y.toFixed(1)}`);
+            e.dispose();
+            box.remove();
+          }
+
+          // B3 / H15: kap sayfa basinda degil ve position static: etiket katmani kapa gore konumlanir (kap relative yapilir).
+          // Kap margin 60/40 px ile ofsetli. Etiketin ekran kutusu = canvas sol-ust + isaretci noktasi + (10, -8) (< 1 px).
+          // Katman relative olmayan kapta ilk konumlu ata (sayfa baslangici) gore dururdu: ~60 px kayma.
+          {
+            const box = document.createElement('div');
+            box.style.cssText = 'margin:40px 0 0 60px;width:400px;height:250px';
+            document.body.appendChild(box);
+            const e = createEarth(box, { ...D3, drag: false }, { assetBase: '../textures/' });
+            await e.ready;
+            e.addMarker({ id: 'o', lat: 0, lon: 20, label: 'Ofset' });
+            await nextFrame(); await nextFrame();
+            const cr = e.renderer.domElement.getBoundingClientRect();
+            const lr = box.querySelector('[data-earth-labels] div').getBoundingClientRect();
+            const s = e.markerScreen('o');
+            const dx = lr.left - (cr.left + s.x + 10), dy = lr.top - (cr.top + s.y - 8);
+            check('3e ofsetli static kapta etiket canvas noktasinin (10, -8) yaninda (< 1 px; kap sol-ust ' + `${cr.left.toFixed(0)},${cr.top.toFixed(0)})`,
+              cr.left > 50 && cr.top > 30 && Math.hypot(dx, dy) < 1, `sapma ${dx.toFixed(2)},${dy.toFixed(2)}`);
+            e.dispose();
+            box.remove();
+          }
+
+          // B4 / H14: isaretci yaricapi 1.012. Limbe yakin (lon 70, 5 px civari fark 1.03'te ~2 px) elle konum, < 0,5 px.
+          {
+            const e = createEarth(el, { ...D3, drag: false }, { assetBase: '../textures/' });
+            await e.ready;
+            const dir = (lonDeg) => ({ x: Math.sin(lonDeg * Math.PI / 180), y: 0, z: Math.cos(lonDeg * Math.PI / 180) });
+            e.addMarker({ id: 'sag', lat: 0, lon: 70 }); e.addMarker({ id: 'sol', lat: 0, lon: -70 });
+            const d = ['sag', 'sol'].map((id, i) => {
+              const s = e.markerScreen(id), x = scr(mulV(dir(i ? -70 : 70), 1.012), W, H);
+              return Math.hypot(s.x - x.x, s.y - x.y);
+            });
+            check('3e limb isaretcisi (lon +-70) elle konumda: r 1.012 (< 0,5 px)', d.every((v) => v < 0.5), `sapma ${d.map((v) => v.toFixed(3))}`);
+            e.dispose();
+          }
+
+          // B5 / H21: depthTest false. Limbe yakin nokta sprite'inin yarisi kure ic yuzune duser; depthTest true olsa kure derinligi
+          // (daha yakin) o yariyi keserdi. Kaplama alani yakin (lon 0) ile limb (lon 70) arasinda benzer kalir.
+          {
+            const blob = (S, x, y) => {
+              const base = 10.1, r = 14, x0 = Math.round(x), y0 = Math.round(y);
+              const lum = (px, py) => { const i = (py * S.w + px) * 4, d = S.img.data; return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] - base; };
+              let peak = 0;
+              for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) peak = Math.max(peak, lum(x0 + dx, y0 + dy));
+              if (peak < 40) return { n: -1, peak };
+              let n = 0;
+              for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (lum(x0 + dx, y0 + dy) >= 0.5 * peak) n++;
+              return { n, peak };
+            };
+            // D1 (yumusak sonum): nokta limbe yaklasirken alfa fadeAlpha(f) = min(1, max(0, (f - 0.12) * 8)) ile soner.
+            // Olcum: ayni sahne markerli ve markersiz cizilir, FARK alinir (limbde yuzey parlakligi sonucu bozmasin).
+            // Kamera d = cameraDistanceForZoom(0.8, 30) = 4.771039; isaretci r = 1.012, ekvatorda merkezden D derece:
+            //   f = (d cos D - 1.012) / sqrt(d^2 - 2 d 1.012 cos D + 1.012^2)  (elle, hesap makinesi)
+            //   D=0  : f 1      -> alfa 1
+            //   D=65 : f 0.2262 -> alfa (0.2262 - 0.12) * 8 = 0.85  (f < 0.245: soluk)
+            //   D=70 : f 0.1369 -> alfa (0.1369 - 0.12) * 8 = 0.1355 (solma bandi)
+            //   D=75 : f 0.0483 -> alfa 0 (f <= 0.12);  D=180: kure arkasi, alfa 0
+            // Nokta toplamsal karisir: fark tepesi ~ alfa * (lon 0 tepesi). Beklenen oran bandi: alfa 0.85 -> [0.7, 1.0], 0.1355 -> [0.08, 0.22].
+            const diffBlob = (A, B, x, y) => {
+              const r = 14, x0 = Math.round(x), y0 = Math.round(y);
+              const lum = (S, px, py) => { const i = (py * S.w + px) * 4, d = S.img.data; return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; };
+              let peak = 0;
+              for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) peak = Math.max(peak, lum(B, x0 + dx, y0 + dy) - lum(A, x0 + dx, y0 + dy));
+              let n = 0, any = 0;
+              for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+                const v = lum(B, x0 + dx, y0 + dy) - lum(A, x0 + dx, y0 + dy);
+                if (v >= 3) any++;
+                if (peak >= 3 && v >= 0.5 * peak) n++;
+              }
+              return { peak: +peak.toFixed(1), n, any };
+            };
+            const m = {};
+            for (const lonDeg of [0, 65, 70, 75, 180]) {
+              const e = createEarth(el, { ...D3, drag: false }, { assetBase: '../textures/' });
+              await e.ready;
+              const p = scr({ x: Math.sin(lonDeg * Math.PI / 180) * 1.012, y: 0, z: Math.cos(lonDeg * Math.PI / 180) * 1.012 }, W, H);
+              const bos = grab(e);
+              e.addMarker({ id: 'm', lat: 0, lon: lonDeg });
+              m[lonDeg] = diffBlob(bos, grab(e), p.x, p.y);
+              e.dispose();
+            }
+            const p0 = m[0].peak;
+            check('3e limbde (lon 65, alfa 0.85) isaretci noktasi kesilmez: yari-tepe alani lon 0 alaninin >= %75 i ve >= 60 piksel (eski olculen 70 / 82; depthTest true 46)',
+              m[0].n >= 65 && m[0].n <= 100 && m[65].n >= 60 && m[65].n >= 0.75 * m[0].n, JSON.stringify(m));
+            check('3e limb solmasi: tepe orani lon 65 [0.7, 1.0] (alfa 0.85), lon 70 [0.08, 0.22] (alfa 0.1355), ikisi de cizilir (> 0 piksel)',
+              p0 > 100 && m[65].peak / p0 >= 0.7 && m[65].peak / p0 <= 1.0 && m[70].any > 0 && m[70].peak / p0 >= 0.08 && m[70].peak / p0 <= 0.22 && m[65].peak > m[70].peak, JSON.stringify(m));
+            check('3e arka/ufuk: lon 75 (alfa 0) ve lon 180 (kure arkasi) isaretci cizilmez (fark < 3, 0 piksel)',
+              m[75].peak < 3 && m[75].any === 0 && m[180].peak < 3 && m[180].any === 0, JSON.stringify({ 75: m[75], 180: m[180] }));
+          }
+
+          // Yurutucu tur 3, ikinci dongu (W4 W5 W10 W12): nokta boyutlari, matris sirasi, katman olaylari, frustumCulled.
+          {
+            // Nokta kaplama alani: pencere (r 14) icinde tepe parlakligin yarisini asan piksel sayisi. Tepe < 40 ise -1.
+            const blob = (S, x, y) => {
+              const base = 10.1, r = 14, x0 = Math.round(x), y0 = Math.round(y);
+              const lum = (px, py) => { const i = (py * S.w + px) * 4, d = S.img.data; return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] - base; };
+              let peak = 0;
+              for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) peak = Math.max(peak, lum(x0 + dx, y0 + dy));
+              if (peak < 40) return { n: -1, peak };
+              let n = 0;
+              for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (lum(x0 + dx, y0 + dy) >= 0.5 * peak) n++;
+              return { n, peak };
+            };
+            // W4: isaretci noktasi boyutu 13 px. Merkez isaretci (lat 0, lon 0).
+            {
+              const e = createEarth(el, { ...D3, drag: false }, { assetBase: '../textures/' });
+              await e.ready;
+              e.addMarker({ id: 'sz', lat: 0, lon: 0 });
+              const S = grab(e);
+              const p = scr({ x: 0, y: 0, z: 1.012 }, W, H);
+              const q = blob(S, p.x, p.y);
+              check('3e isaretci noktasi boyutu 13 px: kaplama alani 65 ile 100 piksel arasinda (olculen 82)', q.n >= 65 && q.n <= 100, JSON.stringify(q));
+              // W12: nokta nesnesi frustum disi birakilmaz (ekran kenarinda kayan nokta kesilmesin).
+              const mo = overlayObjs(e).filter((o) => o.userData.overlay === 'marker');
+              check('3e isaretci nesnesi frustumCulled false', mo.length === 1 && mo[0].frustumCulled === false, `${mo.length} ${mo[0]?.frustumCulled}`);
+              // W10: etiket katmani olaylari gecirir: kap ortasindaki en ust oge canvas.
+              e.addMarker({ id: 'lb', lat: 0, lon: 0, label: 'L' });
+              el.scrollIntoView();
+              const rc = el.getBoundingClientRect();
+              const top = document.elementFromPoint(rc.left + rc.width / 2, rc.top + rc.height / 2);
+              const lay = el.querySelector('[data-earth-labels]');
+              check('3e etiket katmani pointer-events none; kap ortasindaki en ust oge canvas', !!lay && getComputedStyle(lay).pointerEvents === 'none' && top === e.renderer.domElement,
+                `${lay && getComputedStyle(lay).pointerEvents} ${top && top.tagName}`);
+              e.dispose();
+            }
+            // W5: matris sirasi D * R. Merkez (lat 30, lon 0), suruklenmis yaw 20 (40 px, sens 0.5, birakilmaz). Merkez noktasindaki
+            // isaretci R ile z eksenine gelir, D ile (sin 20, 0, cos 20) yonune doner. Ters sira (R * D) baska yere gider.
+            {
+              const e = createEarth(el, { ...D3, center: { lat: 30, lon: 0 }, drag: { mode: 'return', sensitivity: 0.5, returnMs: 400 } }, { assetBase: '../textures/' });
+              await e.ready;
+              e.addMarker({ id: 'c30', lat: 30, lon: 0 });
+              const cv = e.renderer.domElement;
+              ev('pointerdown', { clientX: 100 }, cv); ev('pointermove', { clientX: 140 }, window);
+              const s = e.markerScreen('c30');
+              const exp = scr(mulV({ x: Math.sin(20 * Math.PI / 180), y: 0, z: Math.cos(20 * Math.PI / 180) }, 1.012), W, H);
+              const yaw = e.dragPose().yaw;
+              ev('pointerup', { clientX: 140 }, window);
+              check('3e merkez 30 + yaw 20: isaretci elle konumda (D * R sirasi, < 1 px)', yaw === 20 && Math.hypot(s.x - exp.x, s.y - exp.y) < 1,
+                `yaw ${yaw} api ${s.x.toFixed(2)},${s.y.toFixed(2)} elle ${exp.x.toFixed(2)},${exp.y.toFixed(2)}`);
+              e.dispose();
+            }
+          }
+
+          // N2, N11, N12, N20, Engel 3: donus suruyorken dispose; malzemeler, stil, API.
+          {
+            const e = createEarth(el, { ...D3, drag: { mode: 'return', returnMs: 2000 } }, { assetBase: '../textures/' });
+            await e.ready;
+            e.addMarker({ id: 'a', lat: 5, lon: 5, label: 'A' });
+            const mats = new Set(overlayObjs(e).filter((o) => o.userData.overlay !== 'dots' && o.userData.overlay !== 'glints').map((o) => o.material));
+            let disposedMats = 0;
+            mats.forEach((m) => m.addEventListener('dispose', () => disposedMats++));
+            const cv = e.renderer.domElement;
+            ev('pointerdown', { clientX: 100 }, cv); ev('pointermove', { clientX: 140 }, window); ev('pointerup', { clientX: 140 }, window);
+            await wait(50);
+            e.dispose();
+            const pAt = e.dragPose().yaw;
+            await wait(300);
+            check('3e dispose donus rAF\'ini durdurur (poz sabit)', pAt > 0 && e.dragPose().yaw === pAt, `${pAt.toFixed(3)} -> ${e.dragPose().yaw.toFixed(3)}`);
+            check('3e dispose: isaretci malzemesi dispose edildi (1 malzeme)', mats.size === 1 && disposedMats === 1, `${disposedMats}/${mats.size}`);
+            check('3e dispose: canvas touch-action ve cursor geri', cv.style.touchAction === '' && cv.style.cursor === '', `'${cv.style.touchAction}' '${cv.style.cursor}'`);
+            const r1 = e.addMarker({ id: 'z', lat: 0, lon: 0, label: 'Z' });
+            const r3 = e.removeMarker('a');
+            const r4 = e.markerScreen('a');
+            const m = mem(e.renderer);
+            check('3e dispose sonrasi API no-op (null/false/null; etiket katmani yok, sahnede isaretci yok, geometri 0)',
+              r1 === null && r3 === false && r4 === null && !el.querySelector('[data-earth-labels]') && overlayObjs(e).length === 0 && m.geometries === 0,
+              `${r1} ${r3} ${r4} katman ${!!el.querySelector('[data-earth-labels]')} nesne ${overlayObjs(e).length} ${JSON.stringify(m)}`);
+          }
+
+          // ===== Dilim 4a: serbest gezinme (kalici surukleme, tekerlek/pinch zoom, flyTo, cift tik) =====
+          // TEST ONCE yazildi (kod turu degistirmez). Beklenenler elle: zoom z icin ekran noktasi = projectToNdc(v, dist(z)), dist = 1 / sin(atan(z tan 15)).
+          // Kadraj D3: merkez 0/0, tilt 0, zoom 0.8, 320x180 kap. Kure yaricapi 0.8 * 90 = 72 px (merkez 160, 90).
+          {
+            const W = el.clientWidth, H = el.clientHeight, D = Math.PI / 180;
+            const scrZ = (v, z) => { const p = projectToNdc(v, cameraDistanceForZoom(z, 30), 30); return { x: W / 2 + (p.x * H) / 2, y: H / 2 - (p.y * H) / 2 }; };
+            // Tek gece gorunumu: kamera zoom > 1.3'te egik (src/createEarth.js setCameraZoom). ELLE (three'siz) bagimsiz izdusum: egim p = 0.95 * s(s(t)), t = (z - 1.3) / 2.3;
+            // kamera C = (0, -h sin p, 1 + h cos p), h = dist - 1; bakis hedefi (0,0,1): ileri f = (0, sin p, -cos p), sag r = (1,0,0), yukari u = (0, cos p, sin p).
+            const scrP = (v, z) => {
+              const t = Math.min(1, Math.max(0, (z - 1.3) / 2.3)), p = 0.95 * t * t * (3 - 2 * t), h = cameraDistanceForZoom(z, 30) - 1;
+              const d = { x: v.x, y: v.y + h * Math.sin(p), z: v.z - 1 - h * Math.cos(p) };
+              const xc = d.x, yc = d.y * Math.cos(p) + d.z * Math.sin(p), zc = d.y * Math.sin(p) - d.z * Math.cos(p);
+              const k = 1 / (zc * Math.tan(15 * D));
+              return { x: W / 2 + (xc * k * H) / 2, y: H / 2 - (yc * k * H) / 2 };
+            };
+            const ll = (lat, lon, r = 1) => ({ x: r * Math.cos(lat * D) * Math.sin(lon * D), y: r * Math.sin(lat * D), z: r * Math.cos(lat * D) * Math.cos(lon * D) });
+            const dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+            const pv = (t, o, tgt) => tgt.dispatchEvent(new PointerEvent(t, { pointerId: 7, button: 0, pointerType: 'mouse', bubbles: true, clientX: 100, clientY: 90, ...o }));
+            const wh = (cv, o) => { const w = new WheelEvent('wheel', { deltaY: 0, deltaMode: 0, bubbles: true, cancelable: true, clientX: 160, clientY: 90, ...o }); cv.dispatchEvent(w); return w; };
+            const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+            const near = (a, b, eps) => Math.abs(a - b) < eps;
+
+            // 4a-1) Serbest mod (varsayilan): birakinca poz KALIR; touch-action none; cursor grab.
+            {
+              const e = createEarth(el, { ...D3 }, { assetBase: '../textures/' });
+              await e.ready;
+              e.addMarker({ id: 'c', lat: 0, lon: 0 });
+              const cv = e.renderer.domElement;
+              check('4a varsayilan mod free: canvas touch-action none, cursor grab', cv.style.touchAction === 'none' && cv.style.cursor === 'grab', `${cv.style.touchAction} ${cv.style.cursor}`);
+              check('4a getView ilk deger = config kadraji {0, 0, 0.8}', JSON.stringify(e.getView()) === JSON.stringify({ lat: 0, lon: 0, zoom: 0.8 }), JSON.stringify(e.getView()));
+              pv('pointerdown', {}, cv); pv('pointermove', { clientX: 140 }, window); pv('pointerup', { clientX: 140 }, window);
+              await settle(1200);
+              const v = e.getView(), s = e.markerScreen('c'), exp = scrZ(ll(0, 10, 1.012), 0.8);
+              check('4a free: 40 px saga surukle ve birak -> poz kalir (lon -10, isaretci elle konumda < 1 px, 1.2 s sonra da)',
+                near(v.lon, -10, 1e-6) && near(v.lat, 0, 1e-6) && v.zoom === 0.8 && dist2(s, exp) < 1 && e.dragPose().yaw === 10,
+                `${JSON.stringify(v)} isaretci ${s.x.toFixed(2)},${s.y.toFixed(2)} elle ${exp.x.toFixed(2)},${exp.y.toFixed(2)} poz ${JSON.stringify(e.dragPose())}`);
+              // Sureklilik: ikinci surukleme birikir (10 px daha saga: 2.5 derece -> lon -12.5).
+              pv('pointerdown', {}, cv); pv('pointermove', { clientX: 110 }, window); pv('pointerup', { clientX: 110 }, window);
+              check('4a free: ikinci surukleme birikir (lon -12.5)', near(e.getView().lon, -12.5, 1e-6), JSON.stringify(e.getView()));
+              // Pitch kiskaci: cok asagi/yukari surukle -> +-85.
+              pv('pointerdown', {}, cv); pv('pointermove', { clientY: 90 + 100000 }, window); pv('pointerup', { clientY: 90 + 100000 }, window);
+              const up = e.getView().lat;
+              pv('pointerdown', {}, cv); pv('pointermove', { clientY: 90 - 400000 }, window); pv('pointerup', { clientY: 90 - 400000 }, window);
+              check('4a free: pitch +-85 kiskaci (asagi 85, yukari -85)', up === 85 && e.getView().lat === -85, `${up} ${e.getView().lat}`);
+              // Yaw sinirsiz: uzun surukleme sarar (lon (-180, 180] icinde kalir).
+              e.setView({ lat: 0, lon: 0 });
+              pv('pointerdown', {}, cv); pv('pointermove', { clientX: 100 - 4420 }, window); pv('pointerup', { clientX: 100 - 4420 }, window);
+              // -4420 px * 0.25 = -1105 derece yuzey sola -> lon +1105 -> 1105 - 1080 = 25
+              check('4a free: yaw sinirsiz, boylam sarilir (4420 px sola -> lon 25)', near(e.getView().lon, 25, 1e-6), JSON.stringify(e.getView()));
+              e.dispose();
+            }
+
+            // 4a-2) Tekerlek zoom: preventDefault, e^0.2 katsayisi, isaretci yeni zoom'da elle konumda, kiskaclar, ctrl-wheel.
+            {
+              const e = createEarth(el, { ...D3 }, { assetBase: '../textures/' });
+              await e.ready;
+              e.addMarker({ id: 'm', lat: 0, lon: 5 });
+              const cv = e.renderer.domElement;
+              const w = wh(cv, { deltaY: -100 });
+              const z1 = 0.8 * Math.exp(0.2); // 0.9771222065
+              const s = e.markerScreen('m'), exp = scrZ(ll(0, 5, 1.012), z1);
+              check('4a wheel: preventDefault, zoom 0.8 * e^0.2, isaretci elle konumda (< 1 px)',
+                w.defaultPrevented && near(e.getView().zoom, z1, 1e-9) && dist2(s, exp) < 1,
+                `onlendi ${w.defaultPrevented} zoom ${e.getView().zoom} isaretci ${s.x.toFixed(2)} elle ${exp.x.toFixed(2)}`);
+              wh(cv, { deltaY: -10, ctrlKey: true });
+              check('4a ctrl-wheel (trackpad pinch): katsayi 0.01 -> zoom * e^0.1', near(e.getView().zoom, z1 * Math.exp(0.1), 1e-9), e.getView().zoom);
+              for (let i = 0; i < 40; i++) wh(cv, { deltaY: -300 });
+              const top = e.getView().zoom;
+              for (let i = 0; i < 80; i++) wh(cv, { deltaY: 300 });
+              check('4a wheel kiskaci: ust 4.5, alt 0.5 (config.zoomRange varsayilan; tavan 4 -> 8 -> 4.5)', top === 4.5 && e.getView().zoom === 0.5, `${top} ${e.getView().zoom}`);
+              // Yaklasinca surukleme yavaslar: zoom 4'te 40 px = 40 * 0.25 * 0.8 / 4 = 2 derece.
+              e.setView({ lat: 0, lon: 0, zoom: 4 });
+              pv('pointerdown', {}, cv); pv('pointermove', { clientX: 140 }, window); pv('pointerup', { clientX: 140 }, window);
+              check('4a zoom 4: 40 px surukleme 2 derece (0.25 * 0.8 / 4 * 40)', near(e.getView().lon, -2, 1e-6), JSON.stringify(e.getView()));
+              // Near-plane kesmesi yok: zoom 4'te kamera kureden 0.367 uzak (near 0.01); on yuz isaretcisi gorunur ve elle konumda.
+              e.setView({ lat: 0, lon: 0, zoom: 4 });
+              e.addMarker({ id: 'n', lat: 0, lon: 5 });
+              const sn = e.markerScreen('n'), en = scrP(ll(0, 5, 1.012), 4); // egik kamera (zoom 4: egim 0.95 rad)
+              check('4a zoom 4: near-plane kesmesi yok (kamera - yuzey > near), isaretci gorunur ve elle konumda',
+                e.camera.position.distanceTo(new THREE.Vector3(0, 0, 1)) > e.camera.near * 10 && sn.visible && dist2(sn, en) < 1, `${e.camera.position.z} ${sn.x.toFixed(2)} elle ${en.x.toFixed(2)}`);
+              e.dispose();
+            }
+
+            // 4a-3) Dokunmatik iki parmak pinch: mesafe 40 -> 80 px = zoom x2; pan yok.
+            {
+              const e = createEarth(el, { ...D3 }, { assetBase: '../textures/' });
+              await e.ready;
+              const cv = e.renderer.domElement;
+              e.setView({ zoom: 1 });
+              const tp = (t, id, x, tgt) => pv(t, { pointerId: id, pointerType: 'touch', clientX: x, clientY: 90 }, tgt);
+              tp('pointerdown', 21, 100, cv); tp('pointerdown', 22, 140, cv);
+              tp('pointermove', 22, 180, window);
+              const z2 = e.getView().zoom, lon2 = e.getView().lon;
+              tp('pointermove', 22, 120, window); // mesafe 20: zoom 1 * 20 / 40 = 0.5
+              const z3 = e.getView().zoom;
+              tp('pointerup', 22, 120, window); tp('pointerup', 21, 100, window);
+              check('4a pinch: 40 -> 80 px zoom 2, 80 -> 20 px (baslangictan 20/40) zoom 0.5; boylam ayni (pan yok)',
+                near(z2, 2, 1e-9) && near(z3, 0.5, 1e-9) && near(lon2, 0, 1e-9), `${z2} ${z3} lon ${lon2}`);
+              e.dispose();
+            }
+
+            // 4a-4) setView / getView / flyTo / resetView.
+            {
+              const e = createEarth(el, { ...D3 }, { assetBase: '../textures/' });
+              await e.ready;
+              e.addMarker({ id: 'h', lat: 30, lon: -160 });
+              e.setView({ lat: 30, lon: 200, zoom: 2 });
+              const g = e.getView(), s = e.markerScreen('h');
+              check('4a setView({30, 200, 2}) -> getView {30, -160, 2}; hedef isaretci (0, 0, 1.012) egik kamerada elle konumda (< 0.5 px)',
+                near(g.lat, 30, 1e-9) && near(g.lon, -160, 1e-9) && g.zoom === 2 && dist2(s, scrP({ x: 0, y: 0, z: 1.012 }, 2)) < 0.5,
+                `${JSON.stringify(g)} ${s.x.toFixed(2)},${s.y.toFixed(2)}`);
+              // flyTo: 170 -> -170 en kisa yol (180 uzerinden); yolda |lon| >= 170 (uzun yol 0 civarindan gecerdi), sonunda tam hedef.
+              e.setView({ lat: 0, lon: 170, zoom: 0.8 });
+              const seen = [];
+              const p = e.flyTo({ lat: 0, lon: -170, zoom: 0.8 }, 400);
+              const t0 = performance.now();
+              while (performance.now() - t0 < 600) { await nextFrame(); seen.push(e.getView().lon); }
+              const done = await p;
+              check('4a flyTo boylam en kisa yoldan (tum ornekler |lon| >= 170), sonunda lon -170, Promise true',
+                seen.length > 3 && seen.every((l) => Math.abs(l) >= 170 - 1e-9) && near(e.getView().lon, -170, 1e-9) && done === true,
+                `n ${seen.length} min|lon| ${Math.min(...seen.map(Math.abs)).toFixed(2)} son ${e.getView().lon} ${done}`);
+              // ms = 0: aninda.
+              e.flyTo({ lat: 10, lon: 20, zoom: 1 }, 0);
+              check('4a flyTo ms 0 -> aninda hedef', JSON.stringify(e.getView()) === JSON.stringify({ lat: 10, lon: 20, zoom: 1 }), JSON.stringify(e.getView()));
+              // resetView: config kadrajina (0, 0, 0.8).
+              const pr = e.resetView(300);
+              await pr; await settle(100);
+              const rv = e.getView();
+              check('4a resetView(300) -> config kadraji {0, 0, 0.8}', near(rv.lat, 0, 1e-9) && near(rv.lon, 0, 1e-9) && near(rv.zoom, 0.8, 1e-9), JSON.stringify(rv));
+              // Kullanici tutarsa ucus iptal: pointerdown ucusu durdurur, Promise false.
+              e.setView({ lat: 0, lon: 0, zoom: 0.8 });
+              const pc = e.flyTo({ lat: 40, lon: 90, zoom: 2 }, 1000);
+              await wait(150);
+              pv('pointerdown', {}, e.renderer.domElement);
+              const vc = e.getView();
+              await wait(300);
+              const doneC = await pc;
+              pv('pointerup', {}, window);
+              check('4a ucus sirasinda pointerdown ucusu iptal eder (poz sabit, Promise false)', doneC === false && JSON.stringify(e.getView()) === JSON.stringify(vc) && vc.lon > 0 && vc.lon < 90,
+                `${doneC} ${JSON.stringify(vc)} -> ${JSON.stringify(e.getView())}`);
+              e.dispose();
+            }
+
+            // 4a-5) Cift tik: tiklanan yuzey noktasina ucus; kure disi tiklama hicbir sey yapmaz; surukleme cift tik sayilmaz.
+            {
+              const e = createEarth(el, { ...D3 }, { assetBase: '../textures/' });
+              await e.ready;
+              const cv = e.renderer.domElement;
+              // Yuzey noktasi (lat 0, lon 20): ekran (160 + 72*sin..): scrZ(ll(0,20,1)) elle.
+              const t = scrZ(ll(0, 20, 1), 0.8);
+              const tap = (x, y) => { pv('pointerdown', { clientX: x, clientY: y }, cv); pv('pointerup', { clientX: x, clientY: y }, window); };
+              tap(t.x, t.y); tap(t.x, t.y);
+              await settle(1600);
+              const v = e.getView();
+              check('4a cift tik: yuzey noktasina ucus (lat 0, lon 20 +-0.3)', near(v.lat, 0, 0.3) && near(v.lon, 20, 0.3), JSON.stringify(v));
+              // Kure disi (kose 5,5): hicbir sey olmaz.
+              const before = JSON.stringify(e.getView());
+              tap(5, 5); tap(5, 5);
+              await settle(1600);
+              check('4a cift tik kure disinda: gorunum degismez', JSON.stringify(e.getView()) === before, `${before} -> ${JSON.stringify(e.getView())}`);
+              // Tek tik: ucus yok.
+              e.setView({ lat: 0, lon: 0 });
+              tap(t.x, t.y);
+              await settle(1200);
+              check('4a tek tik: gorunum degismez', JSON.stringify(e.getView()) === JSON.stringify({ lat: 0, lon: 0, zoom: 0.8 }), JSON.stringify(e.getView()));
+              // Surukleme (60 px) + tik cift tik sayilmaz.
+              pv('pointerdown', { clientX: 100 }, cv); pv('pointermove', { clientX: 160 }, window); pv('pointerup', { clientX: 160 }, window);
+              const afterDrag = JSON.stringify(e.getView());
+              tap(160, 90);
+              await settle(1200);
+              check('4a surukleme + tik cift tik degil (gorunum surukleme sonrasi ayni)', JSON.stringify(e.getView()) === afterDrag, `${afterDrag} -> ${JSON.stringify(e.getView())}`);
+              e.dispose();
+            }
+
+            // 4a-6) return modu eski davranis: tekerlek yok sayilir, touch-action pan-y, birakinca doner.
+            {
+              const e = createEarth(el, { ...D3, drag: { mode: 'return', returnMs: 400 } }, { assetBase: '../textures/' });
+              await e.ready;
+              const cv = e.renderer.domElement;
+              const w = wh(cv, { deltaY: -100 });
+              check('4a return modu: touch-action pan-y, tekerlek yok sayilir (preventDefault yok, zoom 0.8)',
+                cv.style.touchAction === 'pan-y' && !w.defaultPrevented && e.getView().zoom === 0.8, `${cv.style.touchAction} ${w.defaultPrevented} ${e.getView().zoom}`);
+              pv('pointerdown', {}, cv); pv('pointermove', { clientX: 140 }, window); pv('pointerup', { clientX: 140 }, window);
+              await settle(600);
+              check('4a return modu: birakinca kadraja doner (yaw 0, getView lon 0)', e.dragPose().yaw === 0 && e.getView().lon === 0, `${JSON.stringify(e.dragPose())} ${JSON.stringify(e.getView())}`);
+              e.dispose();
+            }
+
+            // 4a-7) Ozel zoomRange; drag:false jestleri kapatir ama API calisir.
+            {
+              const e = createEarth(el, { ...D3, zoomRange: [0.7, 1.5], drag: false }, { assetBase: '../textures/' });
+              await e.ready;
+              const cv = e.renderer.domElement;
+              const w = wh(cv, { deltaY: -100 });
+              e.setView({ zoom: 9 });
+              const hi = e.getView().zoom;
+              e.setView({ zoom: 0.1 });
+              check('4a zoomRange [0.7, 1.5]: setView kiskaci; drag:false -> tekerlek yok sayilir',
+                hi === 1.5 && e.getView().zoom === 0.7 && !w.defaultPrevented, `${hi} ${e.getView().zoom} ${w.defaultPrevented}`);
+              e.dispose();
+            }
+
+            // 4a-8) dispose: ucus ve dinleyiciler kalkar; API guvenli no-op; kare cizilmez.
+            {
+              const cnt = { add: 0, rem: 0 };
+              const oa = EventTarget.prototype.addEventListener, or = EventTarget.prototype.removeEventListener;
+              EventTarget.prototype.addEventListener = function (t, ...r) { if (/^(pointer|wheel)/.test(t)) cnt.add++; return oa.call(this, t, ...r); };
+              EventTarget.prototype.removeEventListener = function (t, ...r) { if (/^(pointer|wheel)/.test(t)) cnt.rem++; return or.call(this, t, ...r); };
+              const e = createEarth(el, { ...D3 }, { assetBase: '../textures/' });
+              await e.ready;
+              const cv = e.renderer.domElement;
+              e.setView({ lat: 5, lon: 6, zoom: 1 });
+              const pf = e.flyTo({ lat: 50, lon: 100, zoom: 3 }, 2000);
+              await wait(100);
+              e.dispose();
+              EventTarget.prototype.addEventListener = oa; EventTarget.prototype.removeEventListener = or;
+              const vAt = JSON.stringify(e.getView());
+              const f0 = e.renderer.info.render.frame;
+              await wait(300);
+              check('4a dispose: ucus durur (poz sabit), kare cizilmez, Promise false', JSON.stringify(e.getView()) === vAt && e.renderer.info.render.frame === f0 && (await pf) === false,
+                `${vAt} -> ${JSON.stringify(e.getView())} kare ${f0} -> ${e.renderer.info.render.frame}`);
+              check('4a dispose: pointer + wheel dinleyicileri eklenen = kaldirilan', cnt.add >= 5 && cnt.add === cnt.rem, `ekle ${cnt.add} kaldir ${cnt.rem}`);
+              let err = '', r1, r2, r3;
+              try {
+                e.setView({ lat: 1, lon: 2, zoom: 3 }); r1 = await e.flyTo({ lat: 9, lon: 9, zoom: 1 }, 100); r2 = await e.resetView(100);
+                wh(cv, { deltaY: -100 }); pv('pointerdown', {}, cv); pv('pointermove', { clientX: 150 }, window); pv('pointerup', { clientX: 150 }, window);
+                r3 = e.getView();
+              } catch (x) { err = String(x); }
+              check('4a dispose sonrasi setView/flyTo/resetView/getView/jestler hata vermez, gorunum degismez, kare cizilmez',
+                !err && r1 === false && r2 === false && JSON.stringify(r3) === vAt && e.renderer.info.render.frame === f0, err || `${r1} ${r2} ${JSON.stringify(r3)}`);
+              check('4a dispose: canvas touch-action ve cursor geri', cv.style.touchAction === '' && cv.style.cursor === '', `'${cv.style.touchAction}' '${cv.style.cursor}'`);
+            }
+          }
+
+          // ===== Dilim 4b: kullanici sayisiyla artan sehir isiklari (earth.setUsers) =====
+          // TEST ONCE yazildi (kod turu degistirmez). Gece dokusu: tum kureyi kaplayan beyaz nokta izgarasi (sehir isigi her yerde var),
+          // boylece olculen yama icinde isik vardir. Kadraj: merkez (30, 25), tilt 0, zoom 0.8, gece yuzu (varsayilan isik elevation -70).
+          // Olculen nokta A = Istanbul benzeri (lat 41, lon 29; merkeze ~11 derece, gece tarafinda). Uzak nokta F = (lat 1, lon 29):
+          // A'dan 40 derece guneyde (ayni meridyen), merkeze 29 derece -> ekranda gorunur. Beklenen ekran noktasi elle:
+          // applyRotation(centerRotation(30, 25, 0), latLonToVec3(lat, lon)) -> projectToNdc (scr). Parlaklik = 17x17 yama luma ortalamasi.
+          {
+            const { centerRotation, applyRotation } = await import('../src/math.js'); // probe import satirinda yok; dinamik
+            const W = el.clientWidth, H = el.clientHeight;
+            const dots = (() => {
+              const c = document.createElement('canvas'); c.width = 2048; c.height = 1024;
+              const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 2048, 1024); x.fillStyle = '#fff';
+              for (let py = 8; py < 1024; py += 16) for (let px = 8; px < 2048; px += 16) { x.beginPath(); x.arc(px, py, 3, 0, 2 * Math.PI); x.fill(); }
+              return c.toDataURL('image/png');
+            })();
+            const prevTex = texOverride;
+            texOverride = { black: texOverride0.black, clear: texOverride0.clear, night: dots };
+            const B4 = { zoom: 0.8, tilt: 0, center: { lat: 30, lon: 25 }, layers: { stars: false, clouds: false, cities: true, bloom: false } };
+            const R4 = centerRotation(30, 25, 0);
+            const at = (lat, lon, S) => { const p = scr(applyRotation(R4, latLonToVec3(lat, lon)), W, H); return { x: (p.x * S.w) / W, y: (p.y * S.h) / H }; };
+            const lum = (S, p, r = 8) => {
+              let s = 0, n = 0;
+              for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+                const i = ((Math.round(p.y) + dy) * S.w + (Math.round(p.x) + dx)) * 4, d = S.img.data;
+                s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++;
+              }
+              return s / n;
+            };
+            // Bir kurulum: once (setUsers yok), sonra setUsers(pts); A ve F parlakliklari.
+            const run4b = async (users, pts) => {
+              const e = createEarth(el, { ...B4, ...(users ? { users } : {}) }, { assetBase: '../textures/' });
+              try {
+                await e.ready;
+                e.render();
+                const S0 = grab(e);
+                const out = { a0: lum(S0, at(41, 29, S0)), f0: lum(S0, at(1, 29, S0)) };
+                e.setUsers(pts);
+                e.scene.traverse((o) => { if (o.userData.overlay === 'dots' || o.userData.overlay === 'glints') o.visible = false; }); // parlama olcumu: nokta ve yildiz parlamasi katmanlari ayri (2g)
+                e.render();
+                const S1 = grab(e);
+                out.a1 = lum(S1, at(41, 29, S1)); out.f1 = lum(S1, at(1, 29, S1));
+                return out;
+              } finally { e.dispose(); }
+            };
+            const P = (count) => [{ lat: 41, lon: 29, count }];
+            const f2 = (v) => v.toFixed(2);
+            const same = (a, b, tol) => Math.abs(a - b) <= tol * Math.max(a, b) + 0.01;
+            try {
+              // (1) Varsayilan: A parlakligi >= onceki * 1.04 (count 5e6: global kazanc 1.7656 + yerel guc).
+              const big = await run4b(null, P(5e6));
+              check('4b zemin olculebilir: gece dokusu A yamasinda parlak (> 3 / 255)', big.a0 > 3 && big.f0 > 3, `A ${f2(big.a0)} F ${f2(big.f0)}`);
+              check('4b setUsers 5e6 @ (41, 29): A parlakligi >= onceki x 1.04', big.a1 >= big.a0 * 1.04, `${f2(big.a0)} -> ${f2(big.a1)} (x${(big.a1 / big.a0).toFixed(3)})`);
+              // (2) gainMax 0 (parlama kazanci): global kazanc yok; yalniz yerel. A artar, 40 derece uzak F degismez (+-2%).
+              const loc = await run4b({ gainMax: 0 }, P(5e6));
+              check('4b gainMax 0: A hala >= x1.04 (yerel guc; aydinlik v3 11-28: olcum x1.049, eski x1.05) ve F (40 derece uzak) degismez (+-2%)',
+                loc.a1 >= loc.a0 * 1.04 && same(loc.f0, loc.f1, 0.02), `A ${f2(loc.a0)} -> ${f2(loc.a1)}, F ${f2(loc.f0)} -> ${f2(loc.f1)}`);
+              // (3) gainMax 0 ve boostMax 0: hicbir sey degismez.
+              const off = await run4b({ gainMax: 0, boostMax: 0 }, P(5e6));
+              // Tek gece gorunumu (11-29): kullanici maskesi sehir isigini AYRICA acar (boost/gain'den bagimsiz): A 47.33 -> 64.35 (x1.36, parlama katmanlari gizli; olcum +-%3); uzak F degismez (+-0.5%).
+              check('4b gainMax 0 + boostMax 0: kullanici maskesi A yi acar (64.35 +-%3, >= x1.3), 40 derece uzak F degismez (+-0.5%)',
+                off.a1 >= off.a0 * 1.3 && Math.abs(off.a1 - 64.35) <= 64.35 * 0.03 && same(off.f0, off.f1, 0.005), `A ${f2(off.a0)} -> ${f2(off.a1)}, F ${f2(off.f0)} -> ${f2(off.f1)}`);
+              // (4) count 0 (varsayilan ayarlar): degismez.
+              const zero = await run4b(null, P(0));
+              check('4b count 0: parlaklik degismez (A ve F, +-0.5%)',
+                same(zero.a0, zero.a1, 0.005) && same(zero.f0, zero.f1, 0.005), `A ${f2(zero.a0)} -> ${f2(zero.a1)}, F ${f2(zero.f0)} -> ${f2(zero.f1)}`);
+              // (5) Daha buyuk count >= kucuk count: 1e3 <= 5e6 (her ikisi de >= onceki).
+              const small = await run4b(null, P(1e3));
+              check('4b buyuk count >= kucuk count (A: count 1e3 <= count 5e6; ikisi de >= onceki)',
+                big.a1 >= small.a1 - 0.01 && small.a1 >= small.a0 - 0.01, `onceki ${f2(small.a0)}, 1e3 ${f2(small.a1)}, 5e6 ${f2(big.a1)}`);
+            } catch (x) {
+              check('4b probe calisti', false, String(x && x.stack || x));
+            } finally {
+              texOverride = prevTex;
+            }
+          }
+
+          // ===== Dilim 4b-ek: sehir isigi yumusak ust sinir (shader userKnee 0.8, userCap 2.1) ve toplam/yaricap davranisi =====
+          // SOZLESME: yerel carpan ham toplamdir: ux = uCityGain x (1 + boostMax x Sum w_i exp(-(theta/r)^2)); ud = ux - 1.
+          // Sinirlayici (um) ud <= knee (0.8) icin DEGISMEZ (um = ux); cok buyuk degerlerde cap'e (2.1) yaklasir, hic asmaz.
+          // Elle: um(ud) = 1 + min(ud, 0.8) + 0.3 x (1 - exp(-max(ud - 0.8, 0) / 0.3)). Ornek: ud 0.4 -> 1.4; ud 0.8 -> 1.8;
+          // ud 1.2 -> 1.8 + 0.3 x (1 - e^-1.333) = 2.0209; ud 3 -> 1.8 + 0.3 x (1 - e^-7.33) = 2.0996; ud 1e9 -> 2.1.
+          // Parlaklik ACES tonlamasindan ve sRGB'den gectigi icin DOGRUSAL DEGIL: mutlak luma degil, ayni kadrajda ayni gain yolunun
+          // olculen luma'lariyla KARSILASTIRMA (kalibrasyon: gainMax g, boostMax 0, count >= saturation -> ux = 1 + g her yerde).
+          {
+            const { centerRotation, applyRotation } = await import('../src/math.js');
+            const W = el.clientWidth, H = el.clientHeight;
+            const dots = (() => {
+              const c = document.createElement('canvas'); c.width = 2048; c.height = 1024;
+              const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 2048, 1024); x.fillStyle = '#fff';
+              for (let py = 8; py < 1024; py += 16) for (let px = 8; px < 2048; px += 16) { x.beginPath(); x.arc(px, py, 3, 0, 2 * Math.PI); x.fill(); }
+              return c.toDataURL('image/png');
+            })();
+            const prevTex = texOverride;
+            texOverride = { black: texOverride0.black, clear: texOverride0.clear, night: dots };
+            const B4 = { zoom: 0.8, tilt: 0, center: { lat: 30, lon: 25 }, layers: { stars: false, clouds: false, cities: true, bloom: false } };
+            const R4 = centerRotation(30, 25, 0);
+            const at = (lat, lon, S) => { const p = scr(applyRotation(R4, latLonToVec3(lat, lon)), W, H); return { x: (p.x * S.w) / W, y: (p.y * S.h) / H }; };
+            const lum = (S, p, r) => {
+              let s = 0, n = 0;
+              for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+                const i = ((Math.round(p.y) + dy) * S.w + (Math.round(p.x) + dx)) * 4, d = S.img.data;
+                s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++;
+              }
+              return s / n;
+            };
+            // A = (41, 29); G = (27, 29): A'dan 14 derece guneyde; G2 = (33.5, 29): 7.5 derece guneyde (ayni meridyen). setUsers(pts) sonrasi A (17x17), G ve G2 (7x7) olculur.
+            const runK = async (users, pts) => {
+              const e = createEarth(el, { ...B4, ...(users ? { users } : {}) }, { assetBase: '../textures/' });
+              try {
+                await e.ready;
+                if (pts) e.setUsers(pts);
+                e.scene.traverse((o) => { if (o.userData.overlay === 'dots' || o.userData.overlay === 'glints') o.visible = false; }); // parlama olcumu: nokta ve yildiz parlamasi katmanlari ayri (2g)
+                e.render();
+                const S = grab(e);
+                return { a: lum(S, at(41, 29, S), 8), g: lum(S, at(27, 29, S), 3), g2: lum(S, at(33.5, 29, S), 3) };
+              } finally { e.dispose(); }
+            };
+            const f2 = (v) => v.toFixed(2);
+            const rel = (a, b) => Math.abs(a - b) / Math.max(a, b, 1e-9);
+            const dense = Array.from({ length: 64 }, (_, i) => ({ lat: 41 + 0.4 * ((i % 8) - 3.5), lon: 29 + 0.4 * (Math.floor(i / 8) - 3.5), count: 1e7 }));
+            const gOnly = (g) => runK({ gainMax: g, boostMax: 0, saturation: 1e7 }, [{ lat: 41, lon: 29, count: 1e7 }]); // ux = 1 + g her yerde
+            try {
+              // Kalibrasyon: ux = 1 (taban), 1.4, 1.8 (= knee), 4 (ham; sinirli beklenen um 2.0996), 1001 (ham; sinirli beklenen um 2.1)
+              const base = await runK({ gainMax: 0, boostMax: 0 }, null);
+              const g04 = await gOnly(0.4), g08 = await gOnly(0.8), g3 = await gOnly(3), g1000 = await gOnly(1000);
+              const dump = `taban ${f2(base.a)} g0.4 ${f2(g04.a)} g0.8 ${f2(g08.a)} g3 ${f2(g3.a)} g1000 ${f2(g1000.a)}`;
+              check('4b-ek zemin: parlaklik gain ile artar (taban < g0.4 >= x1.10 < g0.8 >= x1.20 < g3); um(0) = 1 kimligi', base.a > 3 && g04.a >= base.a * 1.10 && g08.a >= base.a * 1.20 && g08.a > g04.a + 0.5 && g3.a > g08.a + 0.3, dump);
+              // (i) Sinirlayici: gain 3 (ham um 4) ve 1000 (ham um 1001) AYNI cap'e oturur: luma'lar esit (+-1%). Ham formul olsaydi g1000 >> g3 (veya ikisi de 255).
+              check('4b-ek cap: g3 ve g1000 ayni luma (+-1%): cap asilmaz, sonsuza gitmez', rel(g3.a, g1000.a) <= 0.01, dump);
+              // (i) Yumusak: knee (1.8) ile cap (2.1) arasi kucuk adim: g3 - g0.8 < (g0.8 - taban) / 2 (elle: 0.3 << 0.8) ve g3 >= g0.8 (azalmaz).
+              check('4b-ek cap yumusak: g0.8 -> g3 artisi, taban -> g0.8 artisinin yarisindan az ve >= 0', g3.a - g08.a < (g08.a - base.a) / 2 && g3.a >= g08.a - 0.01, dump);
+              // (ii) Ham ust sinir: g3 ham (um 4) olsaydi base + (g08 - base) x 3/0.8 (dogrusal tahmin) olurdu; olculen bunun altinda.
+              check('4b-ek cap: g3 luma ham dogrusal tahminin altinda (taban + (g0.8 - taban) x 3.75)', g3.a < base.a + (g08.a - base.a) * 3.75 - 1, dump);
+              // (iii) Cok yogun toplam: 64 nokta x 1e7 (w = 1 her biri), gainMax 3, boostMax 1 (uCityGain 4, ub ~ 60: ham ux ~ 250).
+              // Cap'te kalir: luma g1000 plato degerine (+-1%) esit; ust sinirin ustune cikmaz (<= plato x 1.01); radiusDeg 25: yama icinde duz.
+              const dn = await runK({ gainMax: 3, boostMax: 1, saturation: 1e7, radiusDeg: 25 }, dense);
+              check('4b-ek yogun toplam (64 x 1e7, gainMax 3): luma cap platosunda (g1000 +-1%), asmaz',
+                rel(dn.a, g1000.a) <= 0.01 && dn.a <= g1000.a * 1.01, `yogun ${f2(dn.a)} plato ${f2(g1000.a)}`);
+              // (iv) Az kullanici (ud < knee): ham formul. ux = 1 + 0.6 her yerde (gainMax 0.6) ile ayni luma (+-3%).
+              //   Tek nokta w = 0.6 (saturation 99, count 14.8489 = 10^1.2 - 1), boostMax 1: ud = 0.6 x gauss ortalamasi (R 25, yama +-4.6 derece: ~0.98).
+              //   Uc nokta (0.5 derece arayla) w = 0.4 her biri (count 5.3096 = 10^0.8 - 1), boostMax 0.5: ud = 0.5 x 1.2 x ~0.98 -> ayni (toplam, max degil).
+              // Tek gece gorunumu (11-29): kullanici maskesi sehir isigini count a gore acar; referans AYNI maskeyi kullanmali -> ayni kullanici (count 14.8489, w 0.6),
+              // ux = 1 + 0.6 her yerde icin gainMax 1 (1 + gainMax x w(toplam)). Eski referans count 99 idi (maske daha genis, yama ortalamasi farkli).
+              const ref6 = await runK({ gainMax: 1, boostMax: 0, saturation: 99 }, [{ lat: 41, lon: 29, count: 14.8489 }]);
+              const one = await runK({ gainMax: 0, boostMax: 1, saturation: 99, radiusDeg: 25 }, [{ lat: 41, lon: 29, count: 14.8489 }]);
+              const tri = await runK({ gainMax: 0, boostMax: 0.5, saturation: 99, radiusDeg: 25 },
+                [{ lat: 41, lon: 29, count: 5.3096 }, { lat: 41.5, lon: 29, count: 5.3096 }, { lat: 40.5, lon: 29, count: 5.3096 }]);
+              const dump2 = `ref(gain 1 x w0.6) ${f2(ref6.a)} tek ${f2(one.a)} uc ${f2(tri.a)} taban ${f2(base.a)}`;
+              check('4b-ek az kullanici (ud < knee): tek nokta w 0.6, ham formul ile ayni luma (+-3%)', one.a > base.a + 3 && rel(one.a, ref6.a) <= 0.03, dump2);
+              check('4b-ek az kullanici: uc nokta (toplam), boostMax 0.5: ham formul ile ayni luma (+-3%); max OLMAZ', tri.a > base.a + 3 && rel(tri.a, ref6.a) <= 0.03, dump2);
+              // (v) Yaricap: radiusDeg 5, tek nokta A, gainMax 0, boostMax 1. A artar (>= x1.05); 7.5 derece (R ile 3R arasi) hafif artar (>= x1.02,
+              //   elle: exp(-(7.5/5)^2) = 0.105 -> ux 1.105); 14 derece (3R = 15 icinde, gauss 4e-4) degismez (+-1%).
+              const ring = await runK({ gainMax: 0, boostMax: 1, saturation: 1e7, radiusDeg: 5 }, [{ lat: 41, lon: 29, count: 1e7 }]);
+              check('4b-ek yaricap 5: A >= x1.05; 7.5 derece >= x1.02; 14 derece degismez (+-1%) (gauss dusus, exp(-(theta/r)^2))',
+                ring.a >= base.a * 1.05 && ring.g2 >= base.g2 * 1.02 && rel(ring.g, base.g) <= 0.01,
+                `A ${f2(base.a)} -> ${f2(ring.a)}; 7.5: ${f2(base.g2)} -> ${f2(ring.g2)}; 14: ${f2(base.g)} -> ${f2(ring.g)}`);
+            } catch (x) {
+              check('4b-ek kalibrasyon calisti', false, String(x && x.stack || x));
+            } finally {
+              texOverride = prevTex;
+            }
+          }
+
+          // ===== Tek gece gorunumu (11-29): isik modu API'si kaldirildi; gece okyanusu, kara-deniz farki, sehir isigi =====
+          // Kadraj: merkez (0, 0), tilt 0, zoom 0.8, isik { azimuth 0, elevation 10 }. Gercek dokular (texOverride = null).
+          // Parlaklik = 17x17 yama luma ortalamasi. Esikler SwiftShader'da olculdu.
+          {
+            const { centerRotation, applyRotation } = await import('../src/math.js');
+            const W = el.clientWidth, H = el.clientHeight;
+            const prevTex = texOverride;
+            texOverride = null;
+            const B4c = { zoom: 0.8, tilt: 0, center: { lat: 0, lon: 0 }, light: { azimuth: 0, elevation: 10 }, layers: { stars: false, clouds: false, cities: true, bloom: false } };
+            const R4c = centerRotation(0, 0, 0);
+            const lumc = (S, p, r = 8) => {
+              let s = 0, n = 0;
+              for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+                const i = ((Math.round(p.y) + dy) * S.w + (Math.round(p.x) + dx)) * 4, d = S.img.data;
+                s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++;
+              }
+              return s / n;
+            };
+            const hideFlares = (e) => e.scene.traverse((o) => { if (o.userData && o.userData.flare) o.visible = false; });
+            const f2 = (v) => v.toFixed(2);
+            try {
+              // (0) Isik modu API'si ve uniform'u yok; eski config.lightMode sessizce yok sayilir (hata yok, ayni ilk kare).
+              const small = document.createElement('div');
+              small.style.cssText = 'width:320px;height:180px';
+              document.body.appendChild(small);
+              try {
+                const eO = createEarth(small, { ...B4c, lightMode: { value: 'day', transitionMs: 'bozuk' } }, { assetBase: '../textures/' });
+                try {
+                  await eO.ready;
+                  let uLM = false;
+                  eO.scene.traverse((o) => { if (o.material && o.material.uniforms && o.material.uniforms.uLightMode) uLM = true; });
+                  check('tek gece: setLightMode / getLightMode / cloudVariant / config.lightMode yok; uLightMode uniform yok; eski lightMode config\'i hata vermez',
+                    !('setLightMode' in eO) && !('getLightMode' in eO) && !('cloudVariant' in eO) && eO.config.lightMode === undefined && !uLM,
+                    `${typeof eO.setLightMode} ${typeof eO.getLightMode} ${typeof eO.cloudVariant} ${typeof eO.config.lightMode} uLM ${uLM}`);
+                } finally { eO.dispose(); }
+              } finally { small.remove(); }
+
+              // (11) TUR 4 EK. 900x700 tam gece (dilim4c.md ile ayni yontem: 17x17 yama ortalamasi, ayni kadraj, SwiftShader kilidi).
+              // Gece okyanusu mavi kanali 14-70 / 255 ve kara-deniz luma farki (Y - O) >= 6; gece modunda sehir isigi korunur.
+              const big4 = document.createElement('div');
+              big4.style.cssText = 'width:900px;height:700px';
+              document.body.appendChild(big4);
+              try {
+                const eB = createEarth(big4, { ...B4c }, { assetBase: '../textures/' });
+                await eB.ready;
+                hideFlares(eB);
+                const glB = eB.renderer.getContext();
+                const dbgB = glB.getExtension('WEBGL_debug_renderer_info');
+                const rendB = String(dbgB ? glB.getParameter(dbgB.UNMASKED_RENDERER_WEBGL) : glB.getParameter(glB.RENDERER));
+                const swiftB = /swiftshader/i.test(rendB);
+                const check4 = (ad, ok, ay) => {
+                  if (swiftB) check(ad, ok, ay);
+                  else results.push({ ad, gecti: true, skipped: true, ayrinti: `ATLANDI: renderer "${rendB}" SwiftShader degil (olculen: ${ay})` });
+                };
+                eB.render();
+                const SB = grab(eB);
+                const pB = (lat, lon) => { const p = scr(applyRotation(R4c, latLonToVec3(lat, lon)), 900, 700); return { x: (p.x * SB.w) / 900, y: (p.y * SB.h) / 700 }; };
+                const chan = (p, c) => { // 17x17 yama kanal ortalamasi
+                  let s = 0, n = 0;
+                  for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) { s += SB.img.data[((Math.round(p.y) + dy) * SB.w + Math.round(p.x) + dx) * 4 + c]; n++; }
+                  return s / n;
+                };
+                const oB = chan(pB(10, -35), 2), nB = chan(pB(0, -45), 2);
+                const oL = lumc(SB, pB(10, -35)), yL = lumc(SB, pB(-7, -40));
+                // Tek gece gorunumu (11-29): okyanus ngSea (cok koyu lacivert) -> O mavi 10.55 +-%7 (eski 14-70; dilim4c.md 16.9), N mavi (kara) 23.70 +-%7.
+                check4('4c gece okyanusu (tek gece gorunumu; 900x700 gece): O(10,-35) mavi kanal 10.55 +-%7 ve N(0,-45) mavi 23.70 +-%7 (eski 14-70)', Math.abs(oB - 10.55) <= 10.55 * 0.07 && Math.abs(nB - 23.70) <= 23.70 * 0.07, `O mavi ${f2(oB)} N mavi ${f2(nB)}`);
+                check4('4c gece kara-deniz farki (tur 4): Y(-7,-40) luma - O luma >= 6 (dilim4c.md: 7.48)', yL - oL >= 6, `Y ${f2(yL)} O ${f2(oL)} fark ${f2(yL - oL)}`);
+                // Sehir isigi: gece modunda sehirli kare, sehirsiz kareden belirgin parlak piksel (luma > 60) fazlasi icerir.
+                const bright = (S) => { let n = 0; const dd = S.img.data; for (let i = 0; i < dd.length; i += 4) if (0.299 * dd[i] + 0.587 * dd[i + 1] + 0.114 * dd[i + 2] > 60) n++; return n; };
+                const nWith = bright(SB);
+                eB.dispose();
+                const eNo = createEarth(big4, { ...B4c, layers: { ...B4c.layers, cities: false } }, { assetBase: '../textures/' });
+                await eNo.ready;
+                hideFlares(eNo);
+                eNo.render();
+                const nWithout = bright(grab(eNo));
+                eNo.dispose();
+                check4('4c gece modunda sehir isigi korunur (tur 4): luma>60 piksel sehirli >= sehirsiz + 40', nWith >= nWithout + 40, `sehirli ${nWith} sehirsiz ${nWithout}`);
+              } finally { big4.remove(); }
+            } catch (x) {
+              check('tek gece probe calisti', false, String(x && x.stack || x));
+            } finally {
+              texOverride = prevTex;
+            }
+          }
+
+          // ===== TUR 7 (mutasyon boslugu): tek gece gorunumu icin dar bantli sayisal kontroller (11-29: gunduz/varsayilan bantlari kaldirildi) =====
+          // Kaynak: bagimsiz mutasyon kosusu 35/50 oldurdu; hayatta kalan 15 mutant (shellP, daySat, gunduz tint/rimWarm/rimCool, userKnee,
+          // bulut nKeep/dBlend, atmoDay, dayLift, clBlur, clSharp kelepcesi, clRoll sonlandirma, inC dBlend) bu bolumle kapatilir.
+          // Yontem: 900x700, merkez (0,0), isik { azimuth 0, elevation 10 }, gercek dokular, SwiftShader'da kilitli (kararli: ayni kod ayni piksel).
+          // Bantlar SwiftShader'daki olculen degerin +-%1.5...%8'i; mutant degeri her kontrolun adinda yazili ve bandin disindadir.
+          {
+            const { centerRotation, applyRotation } = await import('../src/math.js');
+            const R7 = centerRotation(0, 0, 0);
+            const prev7 = texOverride;
+            texOverride = null;
+            const big7 = document.createElement('div');
+            big7.style.cssText = 'width:900px;height:700px';
+            document.body.appendChild(big7);
+            const B7 = { zoom: 0.8, tilt: 0, center: { lat: 0, lon: 0 }, light: { azimuth: 0, elevation: 10 } };
+            const L0 = { stars: false, clouds: false, cities: true, bloom: false };
+            const LC = { stars: false, clouds: true, cities: true, bloom: false };
+            let swift7 = false, rend7 = '?';
+            const shot7 = async (layers, cfgX, elX) => {
+              const { pts, ...cfgR } = cfgX || {};
+              const e = createEarth(elX || big7, { ...B7, ...cfgR, layers }, { assetBase: '../textures/' });
+              try {
+                await e.ready;
+                e.scene.traverse((o) => { if (o.userData && o.userData.flare) o.visible = false; });
+                if (pts) e.setUsers(pts);
+                e.scene.traverse((o) => { if (o.userData.overlay === 'dots' || o.userData.overlay === 'glints') o.visible = false; }); // parlama olcumu: nokta ve yildiz parlamasi katmanlari ayri (2g)
+                e.render();
+                const gl = e.renderer.getContext();
+                const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+                rend7 = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+                swift7 = /swiftshader/i.test(rend7);
+                return grab(e);
+              } finally { e.dispose(); }
+            };
+            const lv = (c) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+            const f7 = (v) => (Math.round(v * 100) / 100).toString();
+            try {
+              const nig = await shot7(L0);
+              const cn = await shot7(LC);
+              const ok7 = swift7 && nig.w === 900 && nig.h === 700;
+              const check7 = (ad, ok, ay) => {
+                if (ok7) check(ad, ok, ay);
+                else results.push({ ad, gecti: true, skipped: true, ayrinti: `ATLANDI: renderer "${rend7}" SwiftShader degil ya da kare 900x700 degil (olculen: ${ay})` });
+              };
+              const band = (ad, v, lo, hi) => check7(ad, Number.isFinite(v) && v >= lo && v <= hi, `${f7(v)} bant [${lo}, ${hi}]`);
+              const px = (S, x, y) => { const i = (Math.round(y) * S.w + Math.round(x)) * 4; return [S.img.data[i], S.img.data[i + 1], S.img.data[i + 2]]; };
+              const Rpix = (350 * Math.tan(Math.asin(1 / dist3))) / Math.tan((15 * Math.PI) / 180); // limb yaricapi (px)
+              // --- C) Bulut istatistikleri, gece (disk ici, r < 0.9R) ---
+              const cstat = (S) => {
+                const w = S.w, d = S.img.data, ls = [], hp = [], left = [], right = [];
+                const L = (x, y) => { const i = (y * w + x) * 4; return 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; };
+                for (let y = 100; y < 600; y++) for (let x = 200; x < 700; x++) {
+                  if (Math.hypot(x - 450, y - 350) / Rpix > 0.9) continue;
+                  const l = L(x, y); ls.push(l); (x < 450 ? left : right).push(l);
+                  let s = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) s += L(x + dx, y + dy);
+                  hp.push(l - s / 25);
+                }
+                const q = (a, p) => { const t = [...a].sort((u, v) => u - v); return t[Math.floor(t.length * p)]; };
+                return { p50: q(ls, 0.5), p99: q(ls, 0.99), hp: Math.sqrt(hp.reduce((u, v) => u + v * v, 0) / hp.length), Lp99: q(left, 0.99), Rp99: q(right, 0.99), Lp50: q(left, 0.5) };
+              };
+              const sn = cstat(cn);
+              band('7 bulut gece: sag yarim (gunes tarafi) p99 137.51 +-%3 [ngCloudA 0.40 yeniden kalibre; once 136.43] (aydinlik v3 11-28: eski 77.68; yuzey aydinlandi)', sn.Rp99, 133.38, 141.64)
+              band('7 bulut gece: disk p99 89.35 +-%3 [ngCloudA 0.40 yeniden kalibre; once 91.46] (aydinlik v3 11-28: eski 58.65)', sn.p99, 86.67, 92.03)
+              band('7 bulut gece: sol yarim p99 36.06 +-%3 [ngCloudA 0.40 yeniden kalibre; once 76.94] (aydinlik v3 11-28: eski 49.55)', sn.Lp99, 34.98, 37.14)
+              band('7 bulut gece: yerel kontrast 12.49 +-%7 [ngCloudA 0.40 yeniden kalibre; once 13.12] (gri-bulut 11-27: eski 8.88, yeni deger eski bandin kenarindaydi)', sn.hp, 11.62, 13.36)
+
+              // --- TUR 8: N07 (clFloor) mutanti icin kontrol (N05 / N20 gunduz yoluna bagliydi, kaldirildi) ---
+              // Bant secimi: dogal deger SwiftShader'da ayni kod -> ayni piksel (3 kosuda ayni); bant dogal degerin +-%6'si (N07, N05) ya da +-%7'si (N20).
+              // Neden %6-7: SwiftShader/Chrome surum kaymasinin tavani; daha dar bant surucu guncellemesinde sahte kirmizi uretir, daha genis bant %9'luk mutanti kacirir.
+              { // N07: clFloor 0.17 -> 0.22 ince bulut sisini kirpar; bulutlu-bulutsuz kare farki (disk ici r<0.9R, ortalama luma) ~%10 duser
+                const dFark = (A, B) => {
+                  const a = A.img.data, b = B.img.data; let n = 0, s = 0;
+                  for (let y = 100; y < 600; y++) for (let x = 200; x < 700; x++) {
+                    if (Math.hypot(x - 450, y - 350) / Rpix > 0.9) continue;
+                    const i = (y * A.w + x) * 4; s += lv([b[i], b[i + 1], b[i + 2]]) - lv([a[i], a[i + 1], a[i + 2]]); n++;
+                  }
+                  return s / n;
+                };
+                band('7 bulut gece: bulutlu-bulutsuz ort luma farki 2.79 +-%6 [ngCloudA 0.40 yeniden kalibre; once 7.86] (aydinlik v3 11-28: eski 2.13)', dFark(nig, cn), 2.62, 2.96)
+              }
+              { // D3: zoom atmosfer sonumu. Yuzey gizli, yalniz kabuk; zoom 3.5'te kurenin yalniz orta kismi gorunur,
+                // orta kutu (41x41) = kabuk platosu (g kenetli 1). zoom 1'de acik = kapali piksel piksel.
+                const isShell = (o) => !!(o.material && /limbNz/.test(o.material.fragmentShader || ''));
+                const shellOnly = async (zoom, zf) => {
+                  const eS = createEarth(big7, { ...B7, zoom, zoomFade: zf, layers: L0 }, { assetBase: '../textures/' });
+                  try {
+                    await eS.ready;
+                    eS.scene.traverse((o) => { if (o.userData && o.userData.flare) o.visible = false; });
+                    eS.scene.traverse((o) => { if (o.isMesh && !isShell(o)) o.visible = false; });
+                    eS.render();
+                    return grab(eS);
+                  } finally { eS.dispose(); }
+                };
+                const midL = (S) => { let s = 0, n = 0; for (let y = 330; y <= 370; y++) for (let x = 430; x <= 470; x++) { s += lv(px(S, x, y)); n++; } return s / n; };
+                const z35on = await shellOnly(3.5, true), z35off = await shellOnly(3.5, false);
+                const z1on = await shellOnly(1, true), z1off = await shellOnly(1, false);
+                const lOn = midL(z35on), lOff = midL(z35off);
+                // Tek gece (11-29): gece kabuk terimi (ngRim cizgi/hale) bilerek sonmez ve plato doygun (230); oran kontrolu anlamsiz.
+                // Kalan sozlesme: zoom 3.5'te sonum kabuk tabanini degistirir (farkli bayt > 0) ve aydinlatmaz (acik <= kapali).
+                let d35 = 0; const a35 = z35on.img.data, b35 = z35off.img.data;
+                for (let i = 0; i < a35.length; i++) if (a35[i] !== b35[i]) d35++;
+                check7('7 zoom sonumu: zoom 3.5 acik/kapali kabuk karelerinde farkli bayt > 0 ve orta kutu luma acik <= kapali', d35 > 0 && lOn <= lOff + 1e-9, `farkli bayt ${d35} acik ${f7(lOn)} kapali ${f7(lOff)}`);
+                let dz = 0; const a1 = z1on.img.data, b1 = z1off.img.data;
+                for (let i = 0; i < a1.length; i++) if (a1[i] !== b1[i]) dz++;
+                check7('7 zoom sonumu: zoom 1 (<= 1.6) acik = kapali, piksel piksel (farkli bayt 0)', a1.length === b1.length && a1.length > 0 && dz === 0, `farkli bayt ${dz}`);
+              }
+
+              // --- D) Kullanici isigi dizi: knee 0.8 (ud <= knee ham, ustu yumusak). Nokta-doku (4b-ek ile ayni), ux = 1 + g her yerde ---
+              // Kesir f(g) = (L(g) - L(0.8)) / (L(3) - L(0.8)): knee 0.8'de g 1.0 ve 1.2 cap yoluna girer; knee 0.6 mutantinda kesir degisir.
+              {
+                const dots7 = (() => {
+                  const c = document.createElement('canvas'); c.width = 2048; c.height = 1024;
+                  const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 2048, 1024); x.fillStyle = '#fff';
+                  for (let py = 8; py < 1024; py += 16) for (let pxx = 8; pxx < 2048; pxx += 16) { x.beginPath(); x.arc(pxx, py, 3, 0, 2 * Math.PI); x.fill(); }
+                  return c.toDataURL('image/png');
+                })();
+                texOverride = { black: texOverride0.black, clear: texOverride0.clear, night: dots7 };
+                const Wk = el.clientWidth, Hk = el.clientHeight;
+                const Rk = centerRotation(30, 25, 0);
+                const Lk = async (g) => {
+                  const S = await shot7(L0, { center: { lat: 30, lon: 25 }, users: { gainMax: g, boostMax: 0, saturation: 1e7 }, pts: [{ lat: 41, lon: 29, count: 1e7 }] }, el);
+                  const p = scr(applyRotation(Rk, latLonToVec3(41, 29)), Wk, Hk);
+                  let s = 0, n = 0;
+                  for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) { s += lv(px(S, (p.x * S.w) / Wk + dx, (p.y * S.h) / Hk + dy)); n++; }
+                  return s / n;
+                };
+                try {
+                  const l08 = await Lk(0.8), l10 = await Lk(1.0), l12 = await Lk(1.2), l3 = await Lk(3);
+                  const fr = (v) => (v - l08) / (l3 - l08);
+                  const dumpK = `L(0.8) ${f7(l08)} L(1.0) ${f7(l10)} L(1.2) ${f7(l12)} L(3) ${f7(l3)}`;
+                  band('[11-29 tek gece: yeniden kalibre 0.4 +-%6] 7 knee 0.8: g 1.0 kesri (L(1.0) - L(0.8)) / (L(3) - L(0.8)) (v3 olcum: 0.556; mutant knee 0.6 -> bkz. ayrinti)', fr(l10), 0.376, 0.424);
+                  band('[11-29 tek gece: yeniden kalibre 0.62 +-%6] 7 knee 0.8: g 1.2 kesri (v3 olcum: 0.80; mutant knee 0.6 -> bkz. ayrinti) ' + dumpK, fr(l12), 0.583, 0.657);
+                } finally { texOverride = null; }
+              }
+            } catch (x) {
+              check('7 mutasyon boslugu probe calisti', false, String(x && x.stack || x));
+            } finally {
+              big7.remove();
+              texOverride = prev7;
+            }
+          }
+        }
+        texOverride = null;
+
+        // 2g) Kullanici isik noktalari: gercek gece dokusu. Bant yok; sayi ve esitlik kontrolleri.
+        // Beklenenler: cizilen nokta = count > 0 olan nokta sayisi (en fazla maxPoints 64); 0 kullanici -> 0 nokta, katman gorunmez.
+        {
+          const LB = { zoom: 0.8, layers: { stars: false, clouds: false, bloom: false, cities: false } };
+          const dotsPts = (e) => { let p = null; e.scene.traverse((o) => { if (o.isPoints && o.userData.overlay === 'dots') p = o; }); return p; };
+          const drawn = (e) => dotsPts(e)?.geometry.drawRange.count ?? -1;
+          // FNV-1a, Float32 baytlari uzerinde (md5 yerine ozet; ayni dizi -> ayni deger)
+          const fnv = (f32) => { const u = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength); let h = 0x811c9dc5; for (let i = 0; i < u.length; i++) { h ^= u[i]; h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
+          const diffPx = (a, b) => { let n = 0; const x = a.img.data, y = b.img.data; for (let i = 0; i < x.length; i += 4) if (x[i] !== y[i] || x[i + 1] !== y[i + 1] || x[i + 2] !== y[i + 2]) n++; return n; };
+          // k nokta: enlem/boylam izgarasi (kutupsuz), her biri count 1e5
+          const mk = (k, off = 0) => Array.from({ length: k }, (_, i) => ({ lat: -50 + ((i * 37 + off) % 100), lon: -170 + ((i * 53 + off * 3) % 340), count: 1e5 }));
+
+          // (1) 0 kullanici -> 0 nokta; nokta sayisi kullanici sayisina esit; ustu 64'e kesilir
+          const e = createEarth(el, { ...LB }, { assetBase: '../textures/' });
+          let e1gone = null;
+          try {
+            await e.ready;
+            e.render();
+            check('kullanici isigi 0 kullanici: cizilen nokta 0, katman gorunmez, getUsers().dots 0',
+              drawn(e) === 0 && dotsPts(e).visible === false && e.getUsers().dots === 0, `${drawn(e)} ${e.getUsers().dots}`);
+            const seq = [];
+            for (const k of [1, 5, 40, 64, 70]) {
+              e.setUsers(mk(k));
+              seq.push({ k, dots: e.getUsers().dots, drawn: drawn(e) });
+            }
+            check('kullanici isigi: cizilen = min(k, 64) ve getUsers().dots ile ayni', seq.every((s) => s.drawn === Math.min(s.k, 64) && s.dots === s.drawn), JSON.stringify(seq.map((s) => `${s.k}:${s.drawn}`)));
+            e.setUsers([{ lat: 10, lon: 10, count: 0 }, { lat: 20, lon: 20, count: 5 }]);
+            check('kullanici isigi: count 0 nokta cizilmez (2 nokta, 1 cizim)', drawn(e) === 1, String(drawn(e)));
+            e.setUsers([]);
+            check('kullanici isigi: setUsers([]) -> nokta 0, katman gorunmez', drawn(e) === 0 && dotsPts(e).visible === false, String(drawn(e)));
+            e.setUsers(mk(40));
+            const posA = fnv(dotsPts(e).geometry.getAttribute('position').array.subarray(0, 3 * 40));
+            // dispose sizintisi: geometri ve malzeme dispose olayi, sahnede nokta katmani kalmaz
+            const pts = dotsPts(e); let gDisp = 0, mDisp = 0;
+            pts.geometry.addEventListener('dispose', () => gDisp++);
+            pts.material.addEventListener('dispose', () => mDisp++);
+            e.render();
+            const gBefore = mem(e.renderer).geometries;
+            e.dispose();
+            e1gone = { gDisp, mDisp, left: dotsPts(e) === null, mem: mem(e.renderer), gBefore };
+            check('kullanici isigi: dispose sonrasi geometri ve malzeme dispose edildi (1/1), sahnede nokta katmani yok, geometri 0, doku 0',
+              e1gone.gDisp === 1 && e1gone.mDisp === 1 && e1gone.left && e1gone.mem.geometries === 0 && e1gone.mem.textures === 0 && e1gone.gBefore >= 2, JSON.stringify(e1gone));
+            // (2) ayni kullanici listesi iki kurulumda ayni konumlar; farkli liste farkli
+            const e2 = createEarth(el, { ...LB }, { assetBase: '../textures/' });
+            let posB, posC;
+            try { await e2.ready; e2.setUsers(mk(40)); posB = fnv(dotsPts(e2).geometry.getAttribute('position').array.subarray(0, 3 * 40)); } finally { e2.dispose(); }
+            const e3 = createEarth(el, { ...LB }, { assetBase: '../textures/' });
+            try { await e3.ready; e3.setUsers(mk(40, 7)); posC = fnv(dotsPts(e3).geometry.getAttribute('position').array.subarray(0, 3 * 40)); } finally { e3.dispose(); }
+            check('kullanici isigi: ayni liste, iki ayri kurulum -> ayni konum ozeti; farkli liste -> farkli', posA === posB && posA !== posC, `${posA} ${posB} baska ${posC}`);
+          } finally { e.dispose(); }
+
+          // (3) bos -> 40 kullanici piksel degisir (pozitif kontrol); cities:true/false: nokta ayni
+          const frame = async (cfg, k) => {
+            const q = createEarth(el, { ...LB, ...cfg }, { assetBase: '../textures/' });
+            try {
+              await q.ready;
+              q.setUsers([]); q.render(); const s0 = grab(q);
+              q.setUsers(mk(k)); q.render(); const s1 = grab(q);
+              return { px: diffPx(s0, s1), has: !!dotsPts(q), drawn: drawn(q), dots: q.getUsers().dots };
+            } finally { q.dispose(); }
+          };
+          const nt = await frame({}, 40);
+          check('kullanici isigi gece: 0 -> 40 kullanici piksel degisir (> 200 piksel)', nt.px > 200, `${nt.px} piksel`);
+          const cf = await frame({ layers: { ...LB.layers, cities: false } }, 40);
+          check('kullanici isigi layers.cities:false (NASA taban isigi kapali): noktalar yine cizilir (> 200 piksel)', cf.px > 200 && cf.has && cf.drawn === 40, `${cf.px} piksel, cizilen ${cf.drawn}`);
+        }
+
+        // 2h) Otomatik donus (autoRotate). Sahte saat (yukaridaki 4c deseni): performance.now elle ilerler, her adimdan sonra
+        // 2 rAF karesi beklenir; kare basina dt <= 0.1 sn (MAX_DT_S), hiz 4 derece/sn -> 100 ms adimda tam 0.4 derece.
+        // Yon: center.lon AZALIR, isaretci (lat 0 lon 0) ekranda SAGA kayar. Bant yok: yon ve esitlik.
+        {
+          const realNow = performance.now.bind(performance);
+          const realMM = window.matchMedia;
+          let fake = 5000;
+          performance.now = () => fake;
+          const AR = { ...D3, autoRotate: { enabled: true, speed: 4, resumeMs: 2000 } };
+          const step = async (ms) => { fake += ms; await nextFrame(); await nextFrame(); };
+          const pe2 = (t, x, y, tgt, id = 11) => tgt.dispatchEvent(new PointerEvent(t, { pointerId: id, button: 0, clientX: x, clientY: y, bubbles: true }));
+          try {
+            const e = createEarth(el, AR, { assetBase: '../textures/' });
+            await e.ready;
+            e.addMarker({ id: 'r', lat: 0, lon: 0 });
+            await step(0);
+            const cv = e.renderer.domElement;
+            const lon = () => e.getView().lon;
+            const l0 = lon(), x0 = e.markerScreen('r').x;
+            await step(100);
+            const l1 = lon(), x1 = e.markerScreen('r').x;
+            check('donus: enabled iken 2 kare arasi merkez boylami AZALIR (100 ms, 4 derece/sn -> 0.4 +-0.02)',
+              l0 - l1 > 0.38 && l0 - l1 < 0.42, `${l0} -> ${l1}`);
+            check('donus yonu: isaretci (lat 0 lon 0) ekranda SAGA kayar', x1 > x0 + 0.1, `x ${x0.toFixed(2)} -> ${x1.toFixed(2)}`);
+            // Surukleme: busy iken boylam yalniz surukleme ile degisir; saat ilerleyince donus eklenmez.
+            pe2('pointerdown', 100, 90, cv);
+            pe2('pointermove', 120, 90, window);
+            await step(100);
+            const ld0 = lon();
+            await step(100); await step(100);
+            check('donus: surukleme sirasinda boylam degismez (3 adim, 300 ms)', lon() === ld0, `${ld0} -> ${lon()}`);
+            pe2('pointerup', 120, 90, window);
+            await step(1000);
+            const lp = lon();
+            check('donus: birakistan sonra resumeMs (2000 ms) dolmadan devam etmez (1000 ms)', lp === ld0, `${ld0} -> ${lp}`);
+            await step(1100);
+            const lr = lon();
+            check('donus: resumeMs sonrasi devam eder, boylam azalir (0.4 +-0.02)', ld0 - lr > 0.38 && ld0 - lr < 0.42, `${ld0} -> ${lr}`);
+            e.setAutoRotate({ enabled: false });
+            await step(100);
+            const lf = lon();
+            await step(100);
+            check('donus: setAutoRotate({enabled:false}) durdurur; getAutoRotate().enabled false',
+              lon() === lf && lf === lr && e.getAutoRotate().enabled === false && e.getAutoRotate().speed === 4,
+              `${lr} ${lf} ${lon()} ${JSON.stringify(e.getAutoRotate())}`);
+            e.setAutoRotate({ enabled: true, speed: 10 });
+            await step(100); await step(100);
+            check('donus: setAutoRotate({enabled:true, speed:10}) yeniden baslatir (2 x 100 ms -> 2.0 +-0.05)',
+              lf - lon() > 1.95 && lf - lon() < 2.05, `${lf} -> ${lon()}`);
+            const ldisp = lon();
+            e.dispose();
+            let thrown = null;
+            try { e.setAutoRotate({ enabled: true }); } catch (x) { thrown = x; }
+            await step(100); await step(100);
+            check('donus: dispose sonrasi setAutoRotate no-op (hata yok, boylam sabit)', thrown === null && lon() === ldisp, `${thrown} ${ldisp} -> ${lon()}`);
+
+            // Varsayilan kapali: autoRotate verilmezse donmez.
+            const eD = createEarth(el, D3, { assetBase: '../textures/' });
+            try {
+              await eD.ready;
+              await step(0);
+              const d0 = eD.getView().lon;
+              await step(100); await step(100);
+              check('donus: kutuphane varsayilani kapali (autoRotate yok -> boylam sabit)', eD.getView().lon === d0 && eD.getAutoRotate().enabled === false, `${d0} -> ${eD.getView().lon}`);
+            } finally { eD.dispose(); }
+
+            // prefers-reduced-motion: reduce -> donmez.
+            window.matchMedia = (q) => ({ matches: /prefers-reduced-motion/.test(q), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+            const eR = createEarth(el, AR, { assetBase: '../textures/' });
+            try {
+              await eR.ready;
+              await step(0);
+              const r0 = eR.getView().lon;
+              await step(100); await step(100);
+              check('donus: prefers-reduced-motion iken donmez (enabled true, boylam sabit)', eR.getView().lon === r0 && eR.getAutoRotate().enabled === true, `${r0} -> ${eR.getView().lon}`);
+            } finally { eR.dispose(); window.matchMedia = realMM; }
+          } finally { performance.now = realNow; window.matchMedia = realMM; }
+        }
+
+        // ===== Sehir adlari katmani (11-27, geo; sinir cizgileri 11-27'de kaldirildi): kapali = sifir fark, acik = HTML etiket <= 40, 404 cokmez =====
+        {
+          const bigG = document.createElement('div');
+          bigG.style.cssText = 'width:900px;height:700px';
+          document.body.appendChild(bigG);
+          const GB = { center: { lat: 41, lon: 29 }, tilt: 0, zoom: 0.8, layers: { bloom: false, stars: false, clouds: false } };
+          const lineCount = (e) => { let n = 0; e.scene.traverse((o) => { if (o.isLineSegments && o.userData.overlay) n++; }); return n; };
+          const waitFor = async (fn, ms = 30000) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { if (fn()) return true; await new Promise((r) => setTimeout(r, 50)); } return false; };
+          const diffPx = (A, B) => { let n = 0; const a = A.img.data, b = B.img.data; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++; return n; };
+          const labelsOn = () => [...bigG.querySelectorAll('[data-earth-geo-label]')].filter((n) => n.style.display !== 'none').length;
+          try {
+            // (a) kapali: anahtar yok / cityNames false / ac-kapa sonrasi: ayni piksel
+            const eRef = createEarth(bigG, GB, { assetBase: '../textures/' });
+            let ref, off1, off2;
+            try { await eRef.ready; eRef.render(); ref = grab(eRef); } finally { eRef.dispose(); }
+            const eOff = createEarth(bigG, { ...GB, layers: { ...GB.layers, cityNames: false } }, { assetBase: '../textures/' });
+            try { await eOff.ready; eOff.render(); off1 = grab(eOff); } finally { eOff.dispose(); }
+            check('geo: cityNames false = anahtarsiz kareye gore 0 piksel fark', diffPx(ref, off1) === 0, diffPx(ref, off1));
+            const e = createEarth(bigG, GB, { assetBase: '../textures/' });
+            try {
+              await e.ready;
+              check('geo: varsayilan KAPALI (getGeo yalniz cityNames, sahnede cizgi yok)', JSON.stringify(e.getGeo()) === '{"cityNames":false}' && lineCount(e) === 0, JSON.stringify(e.getGeo()));
+              // sehir adlari: <= 40 DOM, zoom 3'te en az 1
+              e.setView({ zoom: 3 });
+              e.setUsers([{ lat: 41, lon: 29, count: 1e6 }, { lat: 39.9, lon: 32.9, count: 5e5, name: 'Ankara' }, { lat: 30, lon: 31.2, count: 1e5 }]); // etiket yalniz kullanici olan yerde
+              e.setGeo({ cityNames: true });
+              const okL = await waitFor(() => { e.render(); return labelsOn() > 0; });
+              const nl = labelsOn();
+              check('geo: sehir adlari: zoom 3 etiket 1..40 (HTML)', okL && nl >= 1 && nl <= 40, nl);
+              e.setView({ zoom: 0.8 });
+              e.render();
+              check('geo: sehir adlari zoom 0.8: <= 40 etiket', labelsOn() <= 40, labelsOn());
+              e.setGeo({ cityNames: false });
+              check('geo: sehir adlari kapaninca gorunur etiket 0', labelsOn() === 0, labelsOn());
+              // kapat: etiket 0, sahnede cizgi yok, kapali kare = ilk kapali kare (0 piksel fark)
+              e.setUsers([]); // kullanici noktalari kareyi degistirir; ilk kapali kare kullanicisizdi
+              e.render();
+              off2 = grab(e);
+              check('geo: ac-kapa sonrasi 0 piksel fark (kapali kare = ilk kapali kare), sahnede cizgi yok', lineCount(e) === 0 && diffPx(ref, off2) === 0, `${lineCount(e)} cizgi, ${diffPx(ref, off2)} piksel`);
+              e.setGeo({ cityNames: true });
+            } finally { e.dispose(); }
+            const mG = mem(e.renderer);
+            check('geo: dispose sonrasi geometri 0, doku 0, sahnede cizgi yok, etiket katmani yok', mG.geometries === 0 && mG.textures === 0 && lineCount(e) === 0 && bigG.querySelectorAll('[data-earth-geo-labels]').length === 0, JSON.stringify(mG));
+
+            // (f) 404: cokmez, onerror cagrilir, render atmaz
+            const realFetch = window.fetch;
+            window.fetch = async () => new Response('', { status: 404 });
+            const e404 = createEarth(bigG, { ...GB, layers: { ...GB.layers, cityNames: true } }, { assetBase: '../textures/' });
+            const errs = [];
+            e404.onerror = (x) => errs.push(String(x && x.message));
+            try {
+              await e404.ready;
+              await waitFor(() => errs.length >= 2, 10000);
+              await new Promise((r) => setTimeout(r, 300)); // ucuncu bir hata gelmedigini (bir dosya = bir kez) kanitla
+              let thr = null;
+              try { e404.render(); e404.setView({ zoom: 3 }); e404.render(); } catch (x) { thr = x; }
+              check('geo: fetch 404: onerror dosya basina BIR kez (sehir.json + ulke.json = 2), cokme yok, cizgi yok', thr === null && errs.length === 2 && errs.some((m) => /sehir.json HTTP 404/.test(m)) && errs.some((m) => /ulke.json HTTP 404/.test(m)) && lineCount(e404) === 0, `${thr} ${JSON.stringify(errs)}`);
+            } finally { window.fetch = realFetch; e404.dispose(); }
+          } finally { bigG.remove(); }
+        }
+
+        // 3) 24 olustur + dispose dongusu (her biri ready bekler); context uyarisi olmamali.
+        let maxTex = 0;
+        for (let i = 0; i < 24; i++) {
+          const e = createEarth(el, { layers: { bloom: i % 2 === 0 } }, { assetBase: '../textures/' });
+          await e.ready;
+          e.dispose();
+          maxTex = Math.max(maxTex, mem(e.renderer).textures);
+        }
+        check('24 dongu: her dispose sonrasi doku 0', maxTex === 0, maxTex);
+        check('24 dongu: kapta canvas yok', el.querySelectorAll('canvas').length === 0, el.querySelectorAll('canvas').length);
+      }
+
+      run()
+        .then(() => { window.__probe = results; })
+        .catch((e) => { results.push({ ad: 'probe calisti', gecti: false, ayrinti: String(e && e.stack || e) }); window.__probe = results; });
+    </script>
+  </body>
+</html>
