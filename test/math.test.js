@@ -146,7 +146,7 @@ const EXPECTED_DEFAULTS = {
   offset: { x: 0, y: 0 },
   light: { azimuth: 125, elevation: -70 },
   theme: 'gold',
-  layers: { stars: true, clouds: true, cities: false, bloom: true },
+  layers: { stars: true, clouds: true, cities: false, bloom: true, haze: true, glints: true },
   // dilim 4b karari: kullanici sayisina bagli sehir isigi varsayilanlari
   users: { gainMax: 0, saturation: 1e7, radiusDeg: 2.5, boostMax: 1.0, maxPoints: 64, maxDots: 2000, dotCurve: 2, brightFraction: 0.2, seed: 1 }, // gainMax 0 + nokta alanlari
   autoRotate: { enabled: false, speed: 4, resumeMs: 2000 }, // otomatik donus: kutuphane varsayilani KAPALI

@@ -225,7 +225,7 @@ describe('zoomFade baglantisi (createEarth)', () => {
     expect(src).toMatch(/uniform float uZoomFade;/);
     expect(src).toMatch(/col \+= rimC \* fr \* uZoomFade;/);
     expect(src).toMatch(/col \+= inC \*[^;]*\* uZoomFade;/);
-    expect(src).toMatch(/col \+= rimWarm \* pow\(1\.0 - max\(dot\(N, V\), 0\.0\), 40\.0\)[^;]*\* uZoomFade;/);
+    expect(src).toMatch(/col \+= rimWarm \* pow\(1\.0 - clamp\(dot\(N, V\), 0\.0, 1\.0\), 40\.0\)[^;]*\* uZoomFade;/);
   });
 });
 

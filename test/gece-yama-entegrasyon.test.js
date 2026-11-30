@@ -252,9 +252,9 @@ describe('kullanici isigi kurali: yama maskeden gecer (shader yapisi)', () => {
   it('isik hala maske ile carpilir: col += ... * um * reveal; reveal = max(cityOn, um0); hale ve kivilcim um0 ile', () => {
     expect(frag).toContain('float reveal = max(cityOn, um0);');
     expect(frag).toMatch(/col \+= cc \* pow\(city, 1\.0\) \* \$\{T\.cityGain\} \* um \* reveal \* \$\{T\.ngCity\};/);
-    expect(frag).toMatch(/\* um \* reveal \* 0\.25;/);
-    expect(frag).toMatch(/um0 \* um0 \* \$\{T\.ngSpark\}/);
-    expect(frag).toMatch(/\* um0 \* \$\{T\.ngHalo2\};/);
+    expect(frag).toMatch(/\* um \* reveal \* 0\.25 \* uHaze;/);
+    expect(frag).toMatch(/um0 \* um0 \* \$\{T\.ngSpark\}[^;]*\* uHaze;/);
+    expect(frag).toMatch(/\* um0 \* \$\{T\.ngHalo2\} \* uHaze;/);
     // yama sehir isigini maskeden SONRA degil ONCE (n/nb) girer: city hesabi yamadan sonra
     expect(frag.indexOf('if (uPatchOn > 0.0) {')).toBeLessThan(frag.indexOf('float city = smoothstep'));
     expect(frag.indexOf('float city = smoothstep')).toBeLessThan(frag.indexOf('float um0 = texture2D(userMask, uv).r;'));

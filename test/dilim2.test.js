@@ -41,9 +41,9 @@ describe('DUZELT tur 1: sinir, katman ve varsayilan tilt', () => {
   it('katmanlar tek tek kapatilir: stars/cities false', () => {
     // Kaynak: sozlesme; verilen false aynen korunur, verilmeyen varsayilan (true) kalir.
     expect(resolveConfig({ layers: { stars: false, cities: false } }).layers)
-      .toEqual({ stars: false, clouds: true, cities: false, bloom: true });
+      .toEqual({ stars: false, clouds: true, cities: false, bloom: true, haze: true, glints: true });
     expect(resolveConfig({ layers: { clouds: false } }).layers)
-      .toEqual({ stars: true, clouds: false, cities: false, bloom: true }); // cities varsayilan KAPALI (11-27)
+      .toEqual({ stars: true, clouds: false, cities: false, bloom: true, haze: true, glints: true }); // cities varsayilan KAPALI (11-27)
     expect(resolveConfig({ layers: { cities: true } }).layers.cities).toBe(true);
   });
   it('centerRotation(0, 90) tiltsiz = Ry(-90): [0,0,-1, 0,1,0, 1,0,0]', () => {

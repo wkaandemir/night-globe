@@ -503,7 +503,7 @@ describe('createEarth: geo baglantisi', () => {
     await e.ready;
     await settle();
     expect(urls(f)).toEqual(['../geo/sehir.json', '../geo/ulke.json']);
-    expect(e.config.layers).toEqual({ stars: false, clouds: false, cities: false, bloom: false }); // resolveConfig ciktisi degismedi
+    expect(e.config.layers).toEqual({ stars: false, clouds: false, cities: false, bloom: false, haze: true, glints: true }); // resolveConfig ciktisi degismedi
   });
   it('geo.baseUrl config adresi onceliklidir', async () => {
     const f = OK(); vi.stubGlobal('fetch', f);
