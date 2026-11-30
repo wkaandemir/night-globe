@@ -289,7 +289,7 @@ const earthFrag = (maxPoints) => /* glsl */ `
     col += mix(cityLow, cityColor, 0.4) * smoothstep(0.01, 0.35, nb) * um0 * ${T.ngHalo2} * uHaze;
 
     // Fresnel kenar: genis ve yumusak; isik azimutu cevresinde acisal (gauss) agirlik.
-    float fr = pow(1.0 - max(dot(N, V), 0.0), 11.0);
+    float fr = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 11.0);
     vec2 sp = normalize(N.xy + 1e-5);
     float ang = acos(clamp(dot(sp, normalize(L.xy + 1e-5)), -1.0, 1.0));
     float w = exp(-ang * ang / 0.06) + 0.02 * exp(-ang * ang / 0.5);
@@ -297,14 +297,14 @@ const earthFrag = (maxPoints) => /* glsl */ `
     rimC *= ${T.rimNight}; // gecede kenar soner
     col += rimC * fr * uZoomFade;
     // Tur 4: limb ic parlamasi (atmosferin yuzey uzerindeki ince katmani). Isik yonunde sicak, tum cevrede soguk taban; gecede soner.
-    float lm = 1.0 - max(dot(N, V), 0.0);
+    float lm = 1.0 - clamp(dot(N, V), 0.0, 1.0);
     float aw = exp(-ang * ang / 0.5);
     vec3 inC = mix(rimCool, rimWarm, aw);
     col += inC * ${T.inK} * pow(lm, ${T.inP}) * (1.0 - ${T.inFade} * smoothstep(0.86, 1.0, lm)) * (${T.inBase} + (1.0 - ${T.inBase}) * aw) * ${T.rimNight} * uZoomFade;
     // Ince parlak limb cizgisi: genis aci agirligi (sol limb boyunca iner), cok dar fresnel.
     float wl = exp(-ang * ang / ${T.lineW});
     wl *= ${T.rimNight};
-    col += rimWarm * pow(1.0 - max(dot(N, V), 0.0), 40.0) * ${T.lineSurf} * wl * uZoomFade;
+    col += rimWarm * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 40.0) * ${T.lineSurf} * wl * uZoomFade;
     // Gece ornek: tum cevrede ince mavi atmosfer (yuzey tarafi) + isik yonunde cok hafif sicak.
     // gunes yonunde mavi kenar soner, yerine ince sicak yay (kabuktaki yayin yuzey tarafi).
     float wd = exp(-ang * ang / ${T.dawnW});
@@ -409,7 +409,7 @@ const cloudFrag = /* glsl */ `
     float hot = smoothstep(0.95, 1.0, toward) * smoothstep(0.45, 0.08, mu);
     // Gece bulutu: cok sonuk, soguk mavi ay isigi (tek gece gorunumu; gunduz yolu kaldirildi).
     vec3 col = ${T.ngCloud} * (0.6 + 0.4 * a);
-    float lmc = 1.0 - max(mu, 0.0);
+    float lmc = 1.0 - clamp(mu, 0.0, 1.0);
     float frc = max(pow(lmc, 6.0), smoothstep(0.78, 0.97, lmc));
     float ac = a * ${T.clMax} * ${T.ngCloudA} * mix(1.0, ${T.ngCloudNearA}, uCloudNear) * keep;
     ac = ac + veil * (1.0 - ac); // gecis peci (yalniz uCloudPass > 0; aksi halde veil = 0, ac aynen)
