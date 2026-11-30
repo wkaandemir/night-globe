@@ -190,6 +190,7 @@ const earthFrag = (maxPoints) => /* glsl */ `
   uniform vec3 rimWarm;
   uniform vec3 rimCool;
   uniform float cityOn;
+  uniform float uHaze; // 0: kullanici maskesi altindaki sicak taban ve hale kapali
   uniform float uZoomFade; // D3: limb isimasi carpani (zoomFade)
   varying vec2 vUv;
   varying vec3 vN;
@@ -282,10 +283,10 @@ const earthFrag = (maxPoints) => /* glsl */ `
     float reveal = max(cityOn, um0);
     col += cc * pow(city, 1.0) * ${T.cityGain} * um * reveal * ${T.ngCity};
     // Sicak pus: sehir kumeleri cevresinde sonuk turuncu hale (bloom degil; esigin cok altinda).
-    col += cityLow * smoothstep(0.02, 0.4, nb) * 0.06 * um * reveal * 0.25;
-    col += cityLow * um0 * um0 * ${T.ngSpark} * (1.0 - smoothstep(0.0, 0.3, city));
+    col += cityLow * smoothstep(0.02, 0.4, nb) * 0.06 * um * reveal * 0.25 * uHaze;
+    col += cityLow * um0 * um0 * ${T.ngSpark} * (1.0 - smoothstep(0.0, 0.3, city)) * uHaze;
     // TUR 3: yumusak hale (bulanik gece dokusu x maske): tek tek benek yerine surekli sehir dokusu.
-    col += mix(cityLow, cityColor, 0.4) * smoothstep(0.01, 0.35, nb) * um0 * ${T.ngHalo2};
+    col += mix(cityLow, cityColor, 0.4) * smoothstep(0.01, 0.35, nb) * um0 * ${T.ngHalo2} * uHaze;
 
     // Fresnel kenar: genis ve yumusak; isik azimutu cevresinde acisal (gauss) agirlik.
     float fr = pow(1.0 - max(dot(N, V), 0.0), 11.0);
@@ -883,6 +884,7 @@ export function createEarth(el, config = {}, opts = {}) {
         cityLow: { value: theme.cityLow },
         lensC: { value: new THREE.Vector3(0, 0, 1) },
         cityOn: { value: cfg.layers.cities ? 1 : 0 },
+        uHaze: { value: cfg.layers.haze ? 1 : 0 },
         ...userUni,
         ...zoomUni,
         ...patchUni,
@@ -900,10 +902,12 @@ export function createEarth(el, config = {}, opts = {}) {
       cityColor: earthMat.uniforms.cityColor, cityLow: earthMat.uniforms.cityLow,
     });
     disposables.push(dotLayer);
-    glintLayer = createGlintLayer(globe, 64, { c: frameC, k: cfg.geoScale }, renderer.getPixelRatio(), {
-      cityColor: earthMat.uniforms.cityColor,
-    });
-    disposables.push(glintLayer);
+    if (cfg.layers.glints) {
+      glintLayer = createGlintLayer(globe, 64, { c: frameC, k: cfg.geoScale }, renderer.getPixelRatio(), {
+        cityColor: earthMat.uniforms.cityColor,
+      });
+      disposables.push(glintLayer);
+    }
     syncDots();
 
     if (cloudT) {

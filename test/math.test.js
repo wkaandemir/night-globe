@@ -170,7 +170,7 @@ describe('resolveConfig: varsayilan ve gecersiz deger', () => {
   it('eksik alanlar varsayilandan tamamlanir (derin birlestirme)', () => {
     const c = resolveConfig({ center: { lat: 10 }, layers: { bloom: false }, offset: { y: 0.3 } });
     expect(c.center).toEqual({ lat: 10, lon: 40 });
-    expect(c.layers).toEqual({ stars: true, clouds: true, cities: false, bloom: false });
+    expect(c.layers).toEqual({ stars: true, clouds: true, cities: false, bloom: false, haze: true, glints: true });
     expect(c.light).toEqual({ azimuth: 125, elevation: -70 });
     expect(c.offset).toEqual({ x: 0, y: 0.3 });
     expect(c.theme).toBe('gold');

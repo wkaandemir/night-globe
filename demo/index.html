@@ -90,7 +90,7 @@
       // Gece ornek: referans 1'deki gibi sag kenarda cok hafif sicak kenar (isik azimutu sag; ?az= ile degisir).
       cfg.light = pick({ azimuth: num('az') ?? -8, elevation: num('el') });
       const layers = {};
-      for (const k of ['stars', 'clouds', 'cities', 'bloom']) if (q.has(k)) layers[k] = q.get(k) !== '0';
+      for (const k of ['stars', 'clouds', 'cities', 'bloom', 'haze', 'glints']) if (q.has(k)) layers[k] = q.get(k) !== '0';
       // Sehir adlari: kutuphane varsayilani kapali, demo da KAPALI (11-30 vitrin). ?names=1 acar. (Sinir katmani 11-27'de kaldirildi.)
       layers.cityNames = q.get('names') === '1';
       cfg.layers = layers;

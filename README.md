@@ -58,12 +58,12 @@ Serve `public/textures/` at `assetBase` and `public/geo/` next to it (`textures/
 npx vite
 ```
 
-Open `http://localhost:5199/demo/index.html`. It opens with 3000 random test users (fixed seed) and city names off. Useful query parameters: `?users=<n>` (0 - 10000 random users), `?rotate=0`, `?names=1` (city and country labels), `?overlay=1` (sample markers), `?patch=0` (disable the near-zoom night patch), `?perf=1` (frame-time box), `?quality=low|medium|high`.
+Open `http://localhost:5199/demo/index.html`. It opens with 3000 random test users (fixed seed) and city names off. Useful query parameters: `?users=<n>` (0 - 10000 random users), `?rotate=0`, `?names=1` (city and country labels), `?overlay=1` (sample markers), `?haze=0`, `?glints=0` (turn off the warm haze / star glints), `?patch=0` (disable the near-zoom night patch), `?perf=1` (frame-time box), `?quality=low|medium|high`.
 
 ## Look and behavior
 
 - **Night view only.** There is no day mode. City lights are lit only at `setUsers` locations; zero users means a dark night side. NASA base city lights (`layers.cities`) are off by default.
-- **User lights.** Each user location draws a light point; brightness and size grow with `log(1 + count)`. A 1024 x 512 mask built from all users decides where city lights glow (`buildUserMask` in `src/users.js`). Dense clusters get star-like glints.
+- **User lights.** Each user location draws a light point; brightness and size grow with `log(1 + count)`. A 1024 x 512 mask built from all users decides where city lights glow (`buildUserMask` in `src/users.js`). Dense clusters get star-like glints (disable with `layers: { glints: false }`). `layers: { haze: false }` removes the dim warm haze that the user mask spreads over sea and surroundings; the light points stay.
 - **Clouds.** NASA Blue Marble cloud texture. If it fails to load, the globe opens without clouds and `onerror` fires once.
 - **Camera tilt** follows zoom: flat at zoom <= 1.3, tilting as you zoom in.
 - **Labels.** Off by default (`layers: { cityNames: true }`). No labels on the full globe (zoom < 1.3); country names appear only for countries that have users, city names only where users are. Names come from Natural Earth (`public/geo/`, English; Turkish in `public/geo/tr/`).
@@ -78,7 +78,7 @@ createEarth(el, {
   quality: 'auto',                                    // 'auto' | 'high' | 'medium' | 'low'
   zoomFade: true,                                     // fade atmosphere/limb/flare when zoomed in
   autoRotate: { enabled: false, speed: 4, resumeMs: 2000 },
-  layers: { cityNames: false, cities: false, bloom: true, stars: true, clouds: true },
+  layers: { cityNames: false, cities: false, bloom: true, stars: true, clouds: true, haze: true, glints: true },
   users: { gainMax: 0, saturation: 1e7, radiusDeg: 2.5, boostMax: 1.0, maxPoints: 64 },
   geo: { baseUrl: '../geo/', maxLabels: 40 },
   nightPatch: { minZoom: 3.5 },                       // false disables; see "Night patch"
