@@ -3,7 +3,7 @@
 // Koordinat: (x,y,z) = (cos(lat) sin(lon), sin(lat), cos(lat) cos(lon)); centerRotation (lat,lon)'u +Z'ye getirir.
 
 import { wrapDeg } from './interaction.js';
-import { cameraDistanceForZoom } from './math.js';
+import { cameraDistanceForZoom, DEFAULTS } from './math.js';
 
 const D2R = Math.PI / 180;
 export const FREE_PITCH_LIMIT = 85;
@@ -49,6 +49,13 @@ export const wheelDeltaPx = (d, mode) => (mode === 1 ? d * 16 : mode === 2 ? d *
  * (1/zoom ile 8'de yuzey ~1.8x fazla kayardi). Sureklidir (PAN_KNEE'de iki kol esit).
  */
 export const PAN_KNEE = 4;
+/**
+ * Surukleme hizinin referans zoom'u: kutuphanenin varsayilan kadraji (DEFAULTS.zoom, 0.82).
+ * Acilis kadrajinin zoom'u (home.zoom) kullanilmaz: sayfa yakin bir gorunumle (or. zoom 3.4) acilinca
+ * refZoom 3.4 olur ve dunya gorunumunde parmak ~4x hizli kayardi (telefonda hafif kaydirma kitayi atlar).
+ * Boylece surukleme hizi yalniz o anki zoom'a baglidir.
+ */
+export const PAN_REF_ZOOM = DEFAULTS.zoom;
 const surf = (z) => cameraDistanceForZoom(z, 30) - 1; // dikey fov 30 (createEarth FOV)
 export const panSens = (sens, refZoom, zoom) => (zoom <= PAN_KNEE ? (sens * refZoom) / zoom : ((sens * refZoom) / PAN_KNEE) * (surf(zoom) / surf(PAN_KNEE)));
 

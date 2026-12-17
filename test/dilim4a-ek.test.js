@@ -245,13 +245,24 @@ describe('attachOverlay: gezinme baglari (tilt, aralik, dragPose, reset)', () =>
 
   it('M25 nav tilt baglantisi: tilt 90 iken 100 px sag surukleme enlemi +25 degistirir, boylam ayni', () => {
     // panView: g = Rz(-90)(dx, -dy) = (cos90*100 + sin90*(-0), -sin90*100 + cos90*0) = (~0, -100).
-    // lat = 0 - (-100) * 0.25 = +25; lon = 40 - 0 = 40. (tilt 0 baglansaydi lon 15, lat 0 olurdu.) sens 0.25; zoom = home.zoom -> carpan 1.
-    const t = mkOverlay({ home: { lat: 0, lon: 40, zoom: 1 }, tilt: 90 });
+    // lat = 0 - (-100) * 0.25 = +25; lon = 40 - 0 = 40. (tilt 0 baglansaydi lon 15, lat 0 olurdu.) sens 0.25; zoom 0.82 = PAN_REF_ZOOM -> carpan 1.
+    const t = mkOverlay({ home: { lat: 0, lon: 40, zoom: 0.82 }, tilt: 90 });
     t.drag(100, 0);
     const v = t.ov.api.getView();
     close(v.lat, 25, 1e-9);
     close(v.lon, 40, 1e-9);
-    expect(v.zoom).toBe(1);
+    expect(v.zoom).toBe(0.82);
+  });
+  it("surukleme hizi acilis zoom'una bagli degil: zoom 3.4 ile acilip 0.82'ye donunce 100 px = 25 derece", () => {
+    // refZoom = PAN_REF_ZOOM 0.82 (DEFAULTS.zoom). zoom 0.82: panSens = 0.25 * 0.82 / 0.82 = 0.25.
+    // tilt 0, lat 0: lon = 40 - 100 * 0.25 / cos(0) = 15; lat ayni 0.
+    // (refZoom home.zoom 3.4 olsaydi: 0.25 * 3.4 / 0.82 = 1.0366 -> 100 px ~104 derece.)
+    const t = mkOverlay({ home: { lat: 0, lon: 40, zoom: 3.4 } });
+    t.ov.api.setView({ zoom: 0.82 });
+    t.drag(100, 0);
+    const v = t.ov.api.getView();
+    close(v.lat, 0, 1e-9);
+    close(v.lon, 15, 1e-9);
   });
   it('M26 applyView centerRotation tilt: tilt 90, lat 0 lon 0 -> kuzey kutbu (0,1,0) kure matrisiyle (-1,0,0)', () => {
     // R = Rz(90) * Rx(0) * Ry(0) = Rz(90); Rz = [c -s 0; s c 0; 0 0 1], c=0, s=1. R * (0,1,0) = (-s, c, 0) = (-1, 0, 0).

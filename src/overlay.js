@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { attachDrag, dragMatrix, wrapDeg } from './interaction.js';
 import { centerRotation } from './math.js';
-import { attachNav, resolveView, flyView, pickLatLon, FLY_MS } from './navigation.js';
+import { attachNav, resolveView, flyView, pickLatLon, FLY_MS, PAN_REF_ZOOM } from './navigation.js';
 import { createMarkerLayer } from './markers.js';
 import { occludedBySphere, facing, fadeAlpha } from './overlayMath.js';
 
@@ -101,7 +101,7 @@ export function attachOverlay({ el, globe, camera, renderer, R, geoScale, drag, 
       fly: flyTo,
       pick,
       sens: drag.sensitivity,
-      refZoom: home.zoom,
+      refZoom: PAN_REF_ZOOM, // acilis kadrajina bagli degil (navigation.js PAN_REF_ZOOM)
       range,
       tilt,
     })
