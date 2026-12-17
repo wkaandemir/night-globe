@@ -1,5 +1,6 @@
 // Sehir etiketleri (DILIM S2). Ayri parca: createEarth yalniz dinamik import() ile yukler.
-// Veri lazy fetch (public/geo): sehir.json (cityNames acik olunca). Sinir cizgisi katmani yok (11-27: kaldirildi).
+// Veri lazy fetch (public/geo): sehir.json (cityNames acik olunca). Sinir cizgileri (borders, opt-in): ayri parca ./borders.js,
+// yalniz borders acilinca import() edilir; veri (sinir.bin) o parcada, zoom yaklasinca istenir.
 // Hata -> etiket kapanir, onError(err) bir kez; kapat-ac yeniden dener. Cokme yok.
 import * as THREE from 'three';
 import { nameLod } from './lod.js';
@@ -36,7 +37,8 @@ const THEME_CSS = '--eg-c:#fff4e0;--eg-d:rgba(255,236,205,0.9);--eg-s:0 0 3px #0
 export function createGeoLayer({ globe, camera, el, win, frame, cfg, getZoom, render, onError }) {
   const ac = new AbortController();
   let st = ''; // sehir.json durumu: '' | 'load' | 'ok' | 'fail'
-  let want = { cityNames: false };
+  let want = { cityNames: false, borders: false };
+  let bl = null, blBusy = false, blDead = false; // sinir cizgisi parcasi (borders.js)
   let gone = false;
   let cities = null; // {all: [{name, t, lat, lon}] veri sehirleri, cands: kullanici noktalarindan etiket adaylari}
   let countries = null; // gece-ornek: parseCountries ciktisi
@@ -111,7 +113,17 @@ export function createGeoLayer({ globe, camera, el, win, frame, cfg, getZoom, re
   function sync() {
     if (gone) return;
     if (want.cityNames && !st) load();
+    if (bl) { bl.set(want.borders); return; }
+    if (!want.borders || blBusy || blDead) return;
+    blBusy = true;
+    import('./borders.js').then((m) => {
+      if (gone) return;
+      bl = m.createBorderLayer({ globe, el, win, frame, url: cfg.bordersUrl, getZoom, render, onError: fail2 });
+      bl.set(want.borders);
+      render();
+    }).catch((e) => { blDead = true; if (!gone) fail2(e); }).finally(() => { blBusy = false; });
   }
+  const fail2 = (e) => { try { onError(e instanceof Error ? e : new Error(String(e))); } catch (_) { /* kullanici geri cagrisi */ } };
 
 
   function labelLayer() {
@@ -192,7 +204,7 @@ export function createGeoLayer({ globe, camera, el, win, frame, cfg, getZoom, re
   return {
     set(w) {
       if (gone) return;
-      want = { cityNames: !!w.cityNames };
+      want = { cityNames: !!w.cityNames, borders: !!w.borders };
       if (!want.cityNames && st === 'fail') st = '';
       sync();
       key = '';
@@ -210,13 +222,16 @@ export function createGeoLayer({ globe, camera, el, win, frame, cfg, getZoom, re
     get: () => ({ ...want }),
     update() {
       if (gone) return;
+      bl?.update();
       updateLabels();
     },
-    stats: () => ({ picks, labels: shownN, created: pool.length }),
+    stats: () => ({ picks, labels: shownN, created: pool.length, borders: bl ? bl.stats() : null }),
     dispose() {
       if (gone) return;
       gone = true;
       ac.abort();
+      bl?.dispose();
+      bl = null;
       pool.length = 0;
       if (layer) { layer.remove(); layer = null; if (prevPos !== null) el.style.position = prevPos; }
     },

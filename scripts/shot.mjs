@@ -2,7 +2,8 @@
 // ile demo'yu acar, PNG alir; --compose ile out/yan-yana.png (sol hedef 8, sag render) uretir.
 // Her kosu zaman asimli; tarayici ve sunucu finally'de kapatilir.
 //
-// Kullanim: node scripts/shot.mjs [--q "lat=8&lon=40"] [--name render] [--w 1672 --h 941] [--compose]
+// Kullanim: node scripts/shot.mjs [--q "lat=8&lon=40"] [--name render] [--w 1672 --h 941] [--compose] [--wait 1500] [--out <klasor>]
+// --wait: hazir olduktan sonra ek bekleme (ms; tembel katmanlar, ornegin sinir cizgileri, kullanici noktalari). --out: PNG klasoru (varsayilan out/).
 
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
@@ -12,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGET = resolve(ROOT, '..', '  (8).png'); // dosya adi iki bosluk ile baslar
-const OUT = resolve(ROOT, 'out');
+const OUT0 = resolve(ROOT, 'out');
 const HARD_TIMEOUT_MS = 240_000;
 
 const args = process.argv.slice(2);
@@ -30,6 +31,8 @@ const q1 = /(^|&)frame=/.test(q0) ? q0 : `frame=hedef${q0 ? '&' + q0 : ''}`;
 const query = /(^|&)rotate=/.test(q1) ? q1 : `rotate=0&${q1}`;
 const compose = args.includes('--compose');
 const scheme = arg('scheme', 'dark');
+const OUT = resolve(arg('out', OUT0));
+const WAIT = Number(arg('wait', 0));
 
 const killer = setTimeout(() => {
   console.error('SURE ASIMI: zorla cikis');
@@ -62,6 +65,7 @@ try {
   await page.waitForFunction(() => window.__earthReady || window.__earthError, null, { timeout: 150_000, polling: 250 });
   const err = await page.evaluate(() => window.__earthError);
   if (err) throw new Error(err);
+  if (WAIT > 0) await page.waitForTimeout(WAIT);
   const shot = resolve(OUT, `${name}.png`);
   await page.screenshot({ path: shot, timeout: 60_000 });
   console.log(`OK ${shot} (${Date.now() - t0} ms)`);

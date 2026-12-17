@@ -22,6 +22,12 @@ Notes:
 
 - `sehir.json`: Natural Earth `ne_10m_populated_places` (population >= 100,000), v5.1.2, public domain. Names are English (`NAME`); the file carries `"lang":"en"`. A Turkish variant (`NAME_TR`, falling back to `NAME`, `"lang":"tr"`) lives in `public/geo/tr/`; select it with `geo: { baseUrl: '.../geo/tr/' }`.
 - `ulke.json`: Natural Earth `ne_50m_admin_0_countries`, v5.1.2, public domain. English country names (Turkish in `public/geo/tr/`), label points, and a 0.5 degree country grid (RLE).
+- `sinir.bin` (border lines, opt-in `layers.borders`; 164,077 bytes, 122,189 bytes gzip): Natural Earth v5.1.2, public domain. It combines two 10m layers:
+  - `ne_10m_admin_0_boundary_lines_land`: 218 country land-border lines.
+  - `ne_10m_admin_1_states_provinces_lines`: 4,209 province/state lines. Feature classes are Admin-1 boundary / statistical / region / meta; `Admin-1 boundary indicator` (lines over water) is excluded.
+  - Processing: touching pieces are chained end to end, simplified with Douglas-Peucker at 0.02 degrees, and quantized to 0.01 degrees, giving 76,615 points.
+  - Encoding: binary `NGB1` with zigzag varint deltas (format in `scripts/veri-hazirla.mjs` `sinirlar()`).
+  - Language independent: there is no copy in `tr/`.
 - Regenerate with `node scripts/veri-hazirla.mjs` (English, `public/geo/`) and `node scripts/veri-hazirla.mjs --lang tr` (Turkish, `public/geo/tr/`) (raw files are downloaded from a pinned tag and are not stored in the repository; coordinates quantized to 0.01 degrees). See [`public/geo/LISANS.md`](public/geo/LISANS.md).
 
 ## Near-zoom night tiles (NASA GIBS)

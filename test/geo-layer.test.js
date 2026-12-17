@@ -1,4 +1,4 @@
-// Sehir adi katmani (DILIM S2): src/geo/config.js, src/geo/layer.js ve createEarth baglantisi. (Sinir cizgisi katmani 11-27'de kaldirildi.)
+// Sehir adi katmani (DILIM S2): src/geo/config.js, src/geo/layer.js ve createEarth baglantisi. (Sinir cizgileri: test/geo-borders.test.js.)
 // TEST ONCE yazildi. Beklenen degerler ELLE hesaplandi (yaninda yazili).
 // Kaynak: gorev sozlesmesi (sehir adlari; "C: Tamamen sil" ile ulke/il siniri kaldirildi), S2 brifi: kapali katman ag istegi yapmaz,
 // hata katmani sessiz kapatir (cokme yok), cift dispose guvenli, etiket <= 40 ve DOM havuzu.
@@ -84,7 +84,7 @@ function mkScene(zoom = 0.8) {
   place();
   return { globe, camera, st, place };
 }
-const lines = (globe) => globe.children.filter((o) => o.isLineSegments); // sinir katmani kaldirildi: hep bos olmali
+const lines = (globe) => globe.children.filter((o) => o.isLineSegments); // borders kapaliyken hep bos olmali
 
 function mkLayer({ zoom = 3.3, geo = {}, fetchFn = OK(), want = null, lightUniform, size = [800, 600], lodZoom } = {}) {
   const sc = mkScene(zoom);
@@ -105,12 +105,17 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); delete globalThis
 
 // ================================================================ config
 describe('resolveGeo', () => {
-  it('varsayilan: baseUrl "geo/", maxLabels 40 (baska alan yok)', () => {
-    expect(resolveGeo(undefined)).toEqual({ baseUrl: 'geo/', maxLabels: 40 });
-    expect(resolveGeo({})).toEqual({ baseUrl: 'geo/', maxLabels: 40 });
+  it('varsayilan: baseUrl "geo/", maxLabels 40, bordersUrl "geo/sinir.bin" (baska alan yok)', () => {
+    expect(resolveGeo(undefined)).toEqual({ baseUrl: 'geo/', maxLabels: 40, bordersUrl: 'geo/sinir.bin' });
+    expect(resolveGeo({})).toEqual({ baseUrl: 'geo/', maxLabels: 40, bordersUrl: 'geo/sinir.bin' });
   });
   it('eski ilZoom alani yok sayilir (hata yok, ciktida yok)', () => {
-    expect(resolveGeo({ ilZoom: 0 })).toEqual({ baseUrl: 'geo/', maxLabels: 40 });
+    expect(resolveGeo({ ilZoom: 0 })).toEqual({ baseUrl: 'geo/', maxLabels: 40, bordersUrl: 'geo/sinir.bin' });
+  });
+  it('bordersUrl: varsayilan defaultBase yanindadir (baseUrl dil klasorunu degistirse de); verilen deger korunur; dize degil -> TypeError', () => {
+    expect(resolveGeo({ baseUrl: '../geo/tr/' }, '../geo/').bordersUrl).toBe('../geo/sinir.bin');
+    expect(resolveGeo({ bordersUrl: 'https://cdn.test/s.bin' }).bordersUrl).toBe('https://cdn.test/s.bin');
+    expect(() => resolveGeo({ bordersUrl: 5 })).toThrow(TypeError);
   });
   it('baseUrl sonuna "/" eklenir; verilen deger korunur', () => {
     expect(resolveGeo({ baseUrl: '../x/geo' }).baseUrl).toBe('../x/geo/');
@@ -159,13 +164,14 @@ describe('createGeoLayer: ag istegi', () => {
       t.layer.dispose();
     }
   });
-  it('eski borders alani yok sayilir: istek yok, cizgi yok, get() yalniz cityNames', async () => {
-    const t = mkLayer({ zoom: 3, want: { borders: true, cityNames: false } });
+  it('borders acik + sehir adlari kapali: sehir.json istenmez; get() iki alani verir', async () => {
+    const t = mkLayer({ zoom: 0.8, want: { borders: true, cityNames: false } });
     await settle();
     t.layer.update();
-    expect(t.fetchFn).not.toHaveBeenCalled();
+    await settle();
+    expect(t.fetchFn).not.toHaveBeenCalled(); // zoom 0.8 < 1.0: sinir.bin de henuz istenmez
     expect(lines(t.globe).length).toBe(0);
-    expect(t.layer.get()).toEqual({ cityNames: false });
+    expect(t.layer.get()).toEqual({ cityNames: false, borders: true });
     t.layer.dispose();
   });
   it('baseUrl config: istekler o adrese gider', async () => {
@@ -484,7 +490,7 @@ function mkEarth(config = {}, opts = {}) {
   made.push(e);
   return { e, el };
 }
-// sinir katmani kaldirildi: sahnede hicbir LineSegments olmamali
+// borders kapali: sahnede hicbir LineSegments olmamali
 const geoLines = (e) => { const r = []; e.scene.traverse((o) => { if (o.isLineSegments) r.push(o); }); return r; };
 
 describe('createEarth: geo baglantisi', () => {
@@ -516,9 +522,9 @@ describe('createEarth: geo baglantisi', () => {
     const f = OK(); vi.stubGlobal('fetch', f);
     const { e } = mkEarth();
     await e.ready;
-    expect(e.getGeo()).toEqual({ cityNames: false });
+    expect(e.getGeo()).toEqual({ cityNames: false, borders: false });
     e.setGeo({ cityNames: true });
-    expect(e.getGeo()).toEqual({ cityNames: true });
+    expect(e.getGeo()).toEqual({ cityNames: true, borders: false });
     await settle();
     expect(urls(f)).toEqual(['../geo/sehir.json', '../geo/ulke.json']);
     e.setGeo({ cityNames: false });
@@ -526,8 +532,8 @@ describe('createEarth: geo baglantisi', () => {
     await settle();
     expect(f).toHaveBeenCalledTimes(2);
   });
-  // Kirici API degisikligi (11-27): sinir katmani kaldirildi. Eski anahtarlar hata vermez, hicbir sey yapmaz.
-  it('eski layers.borders / setGeo({borders}) yok sayilir: istek yok, cizgi yok, hata yok, getGeo yalniz cityNames', async () => {
+  // borders (opt-in) acik ama tam kure zoomunda: chunk yuklenir, veri istenmez (yaklasinca: test/geo-borders.test.js).
+  it('layers.borders true, varsayilan zoom: istek yok, cizgi yok, hata yok; getGeo borders true', async () => {
     const f = OK(); vi.stubGlobal('fetch', f);
     const { e } = mkEarth({ layers: { borders: true } });
     const errs = [];
@@ -538,7 +544,7 @@ describe('createEarth: geo baglantisi', () => {
     expect(f).not.toHaveBeenCalled();
     expect(geoLines(e).length).toBe(0);
     expect(errs).toEqual([]);
-    expect(e.getGeo()).toEqual({ cityNames: false });
+    expect(e.getGeo()).toEqual({ cityNames: false, borders: true });
   });
   it('setGeo ready oncesi: istek ready sonrasi baslar', async () => {
     const f = OK(); vi.stubGlobal('fetch', f);
@@ -554,7 +560,7 @@ describe('createEarth: geo baglantisi', () => {
     await e.ready;
     expect(() => e.setGeo({ cityNames: 'evet' })).toThrow(TypeError);
     expect(() => e.setGeo(null)).toThrow(TypeError);
-    expect(e.getGeo()).toEqual({ cityNames: false });
+    expect(e.getGeo()).toEqual({ cityNames: false, borders: false });
   });
   it('yukleme hatasi: onerror cagrilir, ready cozulur, cokme yok', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -619,7 +625,7 @@ describe('createEarth: geo baglantisi', () => {
     await settle();
     expect(errs.length).toBe(1);
     expect(f).not.toHaveBeenCalled();
-    expect(e.getGeo()).toEqual({ cityNames: true });
+    expect(e.getGeo()).toEqual({ cityNames: true, borders: false });
   });
   it('gecerli config.geo (eski ilZoom dahil, yok sayilir) + katmanlar kapali: hata yok, fetch yok', async () => {
     const f = OK(); vi.stubGlobal('fetch', f);
