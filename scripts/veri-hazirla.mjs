@@ -2,7 +2,7 @@
 //   node scripts/veri-hazirla.mjs [--lang en|tr] [--ham <klasor>] [--cikti <klasor>]
 // Varsayilan --lang en -> public/geo (NAME, Ingilizce); --lang tr -> public/geo/tr (NAME_TR, yoksa NAME). Ikisi de commit'li.
 // Ham GeoJSON repoya girmez: varsayilan <os.tmpdir>/night-globe-ne (yoksa indirilir). Surum sabit (NE_TAG).
-// Sinir cizgileri (opt-in layers.borders): sinir.bin, dil bagimsiz, yalniz --lang en kosusunda public/geo/ altina yazilir.
+// Karanlik veri haritasi cizgileri (opt-in layers.dataMap): harita.bin, dil bagimsiz, yalniz --lang en kosusunda public/geo/ altina yazilir.
 // Sehir dosyasi (.json): sutunlu {v, step, tc:[uzak, orta, yakin sayisi], n:[ad], la:[], lo:[]};
 // siralama = once kademe, sonra oncelik (nufus; baskent x3) azalan.
 import fs from 'node:fs';
@@ -18,9 +18,18 @@ const BASE = `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${N
 export const AYAR = {
   sehir: { kaynak: 'ne_10m_populated_places', step: 0.01, minPop: 100000, tier: [3000000, 800000] },
   ulke: { kaynak: 'ne_50m_admin_0_countries', step: 0.01, grid: 0.5 }, // gece-ornek (11-28): Turkce ulke adi + ulke izgarasi
-  // Sinir cizgileri: ulke (kara sinirlari) + il/eyalet (admin-1). Ikisi de 10m (il cizgileri ulke sinirinda ayni noktada biter).
+  // Karanlik veri haritasi cizgileri (harita.bin): kiyi + ulke kara siniri + il/eyalet (admin-1). Hepsi 10m (il cizgileri ulke
+  // sinirinda ayni noktada biter).
   // tol: Douglas-Peucker toleransi (derece; 0.02 ~ 2.2 km, en yakin zoom 4.5'te < 1 px). Su gostergesi (boundary indicator) alinmaz.
-  sinir: { kaynak: 'ne_10m_admin_0_boundary_lines_land', kaynak1: 'ne_10m_admin_1_states_provinces_lines', step: 0.01, tol: 0.02, disla: ['Admin-1 boundary indicator'] },
+  harita: {
+    step: 0.01,
+    katman: [
+      // tur 0 kiyi: bos (kiyi cizgisi istemcide gunduz dokusunun okyanus maskesinden cizilir; 10m kiyi tol 0.02 = +137 KB gzip olculdu)
+      { kaynak: null },
+      { kaynak: 'ne_10m_admin_0_boundary_lines_land', tol: 0.02 },
+      { kaynak: 'ne_10m_admin_1_states_provinces_lines', tol: 0.02, disla: ['Admin-1 boundary indicator'] },
+    ],
+  },
 };
 
 export async function indir(hamDir, adlar) {
@@ -157,36 +166,46 @@ const uint = (out, v) => { while (v >= 128) { out.push((v % 128) | 128); v = Mat
 const vint = (out, v) => uint(out, v < 0 ? -2 * v - 1 : 2 * v); // zigzag
 
 /**
- * Sinir cizgileri -> sinir.bin (NGB1). Bicim: 'NGB1', uvarint S (1/step), uvarint n0 (ulke cizgisi), uvarint n1 (il cizgisi), sonra
- * n0 + n1 cizgi: uvarint k (>= 2), k x (zigzag varint dlon, dlat); varint = LEB128 (7 bit, dusuk once) S biriminde; fark akistaki bir onceki noktaya gore (ilk nokta 0,0'a).
- * Kuantize sonrasi ardisik ayni nokta atilir; 2 noktadan kisa cizgi yazilmaz.
+ * Harita cizgileri -> harita.bin (NGB2). katmanlar: [{geo, tol, disla?, minSpan?}] (sira = tur: 0 kiyi, 1 ulke, 2 il).
+ * Bicim: 'NGB2', uvarint S (1/step), uvarint K (tur sayisi), K x uvarint n_t (turun cizgi sayisi), sonra tur sirasiyla tum cizgiler:
+ * uvarint k (>= 2), k x (zigzag varint dlon, dlat). varint = LEB128 (7 bit, dusuk once), S biriminde; fark akistaki bir onceki
+ * noktaya gore (ilk nokta 0,0'a). Parcalar uc uca zincirlenir, Douglas-Peucker (tol derece), kuantize; ardisik ayni nokta atilir,
+ * 2 noktadan kisa cizgi ve kapsama kutusu minSpan dereceden kucuk cizgi (kiyi: minik adacik) yazilmaz.
+ * disla: FEATURECLA degeri bu listede olan oge alinmaz.
  */
-export function sinirlar(geo0, geo1, { step, tol, disla = [] }) {
-  const parcala = (g, ok = () => true) => g.features.flatMap((f) => {
-    if (!f.geometry || !ok(f.properties)) return [];
+export function haritaCizgi(katmanlar, { step }) {
+  const parcala = (g, disla = []) => g.features.flatMap((f) => {
+    if (!f.geometry || disla.includes(f.properties?.FEATURECLA)) return [];
     return f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [];
   });
   const S = Math.round(1 / step);
-  const hazirla = (parts) => zincirle(parts).map((l) => {
-    const q = sadelestir(l, tol).map(([x, y]) => [Math.round(x * S), Math.round(y * S)]);
-    return q.filter((p, i) => i === 0 || p[0] !== q[i - 1][0] || p[1] !== q[i - 1][1]);
-  }).filter((l) => l.length >= 2);
-  const L0 = hazirla(parcala(geo0)), L1 = hazirla(parcala(geo1, (p) => !disla.includes(p.FEATURECLA)));
-  const out = [78, 71, 66, 49]; // 'NGB1'
-  uint(out, S); uint(out, L0.length); uint(out, L1.length);
+  const span = (l) => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of l) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    return Math.max(x1 - x0, y1 - y0);
+  };
+  const L = katmanlar.map(({ geo, tol, disla, minSpan = 0 }) => zincirle(parcala(geo, disla))
+    .filter((l) => !(minSpan > 0) || span(l) >= minSpan)
+    .map((l) => {
+      const q = sadelestir(l, tol).map(([x, y]) => [Math.round(x * S), Math.round(y * S)]);
+      return q.filter((p, i) => i === 0 || p[0] !== q[i - 1][0] || p[1] !== q[i - 1][1]);
+    }).filter((l) => l.length >= 2));
+  const out = [78, 71, 66, 50]; // 'NGB2'
+  uint(out, S); uint(out, L.length);
+  for (const t of L) uint(out, t.length);
   let px = 0, py = 0, np = 0;
-  for (const l of [...L0, ...L1]) {
+  for (const l of L.flat()) {
     uint(out, l.length);
     for (const [x, y] of l) { vint(out, x - px); vint(out, y - py); px = x; py = y; }
     np += l.length;
   }
-  return { buf: Buffer.from(out), n0: L0.length, n1: L1.length, np };
+  return { buf: Buffer.from(out), n: L.map((t) => t.length), np };
 }
 
 const gz = (b) => zlib.gzipSync(b, { level: 9 }).length;
 
 export async function calistir({ ham, cikti, lang = 'en' }) {
-  await indir(ham, [AYAR.sehir.kaynak, AYAR.ulke.kaynak, ...(lang === 'en' ? [AYAR.sinir.kaynak, AYAR.sinir.kaynak1] : [])]);
+  await indir(ham, [AYAR.sehir.kaynak, AYAR.ulke.kaynak, ...(lang === 'en' ? AYAR.harita.katman.map((k) => k.kaynak).filter(Boolean) : [])]);
   fs.mkdirSync(cikti, { recursive: true });
   const rapor = [];
   const yaz = (ad, buf, ek) => {
@@ -199,10 +218,10 @@ export async function calistir({ ham, cikti, lang = 'en' }) {
   const u = AYAR.ulke;
   const k = ulkeler(JSON.parse(fs.readFileSync(path.join(ham, `${u.kaynak}.geojson`), 'utf8')), u, lang);
   yaz('ulke.json', Buffer.from(JSON.stringify(k)), { ulke: k.n.length, rle: k.rle.length / 2 });
-  if (lang === 'en') { // sinir.bin dil bagimsiz: yalniz kok geo/ klasorune
-    const b = AYAR.sinir, rd = (n) => JSON.parse(fs.readFileSync(path.join(ham, `${n}.geojson`), 'utf8'));
-    const r = sinirlar(rd(b.kaynak), rd(b.kaynak1), b);
-    yaz('sinir.bin', r.buf, { ulke: r.n0, il: r.n1, nokta: r.np });
+  if (lang === 'en') { // harita.bin dil bagimsiz: yalniz kok geo/ klasorune
+    const h = AYAR.harita, rd = (n) => JSON.parse(fs.readFileSync(path.join(ham, `${n}.geojson`), 'utf8'));
+    const r = haritaCizgi(h.katman.map((k) => ({ ...k, geo: k.kaynak ? rd(k.kaynak) : { features: [] } })), h);
+    yaz('harita.bin', r.buf, { kiyi: r.n[0], ulke: r.n[1], il: r.n[2], nokta: r.np });
   }
   return rapor;
 }

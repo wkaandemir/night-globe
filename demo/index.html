@@ -45,9 +45,9 @@
         <span id="uerr" class="err" role="alert" hidden></span>
         <small>Test data: positions are random, weighted by population; not real users.</small>
       </div>
-      <div id="geo" role="group" aria-label="Map labels and borders">
+      <div id="geo" role="group" aria-label="Map labels and data map">
         <label><input id="gn" type="checkbox" />city names</label>
-        <label><input id="gb" type="checkbox" />borders</label>
+        <label><input id="gb" type="checkbox" />dark map</label>
       </div>
     </div>
     <script type="module">
@@ -94,8 +94,8 @@
       for (const k of ['stars', 'clouds', 'cities', 'bloom', 'haze', 'glints']) if (q.has(k)) layers[k] = q.get(k) !== '0';
       // Sehir adlari: kutuphane varsayilani kapali, demo da KAPALI (11-30 vitrin). ?names=1 acar.
       layers.cityNames = q.get('names') === '1';
-      // Sinir cizgileri (ulke + il): kutuphane ve demo varsayilani KAPALI. ?borders=1 acar.
-      layers.borders = q.get('borders') === '1';
+      // Karanlik veri haritasi (yakin zoomda; kiyi + ulke + il sinirlari): kutuphane ve demo varsayilani KAPALI. ?map=1 acar.
+      layers.dataMap = q.get('map') === '1';
       cfg.layers = layers;
       // Otomatik donus: demo varsayilan ACIK (kutuphane varsayilani kapali). ?rotate=0 kapatir, ?spin=<derece/sn> hiz.
       cfg.autoRotate = { enabled: q.get('rotate') !== '0', speed: num('spin') ?? 4 };
@@ -172,9 +172,9 @@
           console.error(e);
         });
       const gn = document.getElementById('gn'), gb = document.getElementById('gb');
-      const gsync = () => { gn.checked = earth.getGeo().cityNames; gb.checked = earth.getGeo().borders; };
+      const gsync = () => { gn.checked = earth.getGeo().cityNames; gb.checked = earth.getGeo().dataMap; };
       gn.addEventListener('change', () => { earth.setGeo({ cityNames: gn.checked }); gsync(); syncDemoMarkers(); });
-      gb.addEventListener('change', () => { earth.setGeo({ borders: gb.checked }); gsync(); });
+      gb.addEventListener('change', () => { earth.setGeo({ dataMap: gb.checked }); gsync(); });
       gsync();
       document.getElementById('reset').addEventListener('click', () => earth.resetView());
       // ?perf=1: telefonda kare suresi gostergesi (son 10 sn). ?perf yokken hicbir sey eklenmez (kutu, stil, dongu, modul).

@@ -1162,7 +1162,7 @@ export function createEarth(el, config = {}, opts = {}) {
   // Sehir adi katmani (11-27): ayri parca, ilk acilista import() ile yuklenir. Kutuphane varsayilani KAPALI.
   // resolveConfig'e girmez: ham config.layers.cityNames okunur; config.geo parcada dogrulanir (hata -> onerror).
   let geo = null, geoBusy = false, geoDead = false, geoCfg = null;
-  let geoWant = { cityNames: !!config?.layers?.cityNames, borders: !!config?.layers?.borders };
+  let geoWant = { cityNames: !!config?.layers?.cityNames, dataMap: !!config?.layers?.dataMap };
   const geoReport = (err) => {
     try {
       if (typeof api.onerror === 'function') { api.onerror(err); return; }
@@ -1176,7 +1176,7 @@ export function createEarth(el, config = {}, opts = {}) {
   function geoSync() {
     if (disposed || !isReady || geoDead) return;
     if (geo) { geo.set(geoWant); return; }
-    if (geoBusy || !(geoWant.cityNames || geoWant.borders)) return;
+    if (geoBusy || !(geoWant.cityNames || geoWant.dataMap)) return;
     geoBusy = true;
     import('./geo/layer.js').then((m) => {
       if (disposed) return;
@@ -1207,12 +1207,12 @@ export function createEarth(el, config = {}, opts = {}) {
     }).catch((e) => { patchDead = true; if (!disposed) geoReport(e); }).finally(() => { patchBusy = false; });
   }
 
-  /** Sehir adlari / sinir cizgileri ac-kapa (verilmeyen alan korunur; bilinmeyen alan yok sayilir). Gecersiz tur TypeError (durum degismez); dispose sonrasi no-op. */
+  /** Sehir adlari / karanlik veri haritasi ac-kapa (verilmeyen alan korunur; bilinmeyen alan yok sayilir). Gecersiz tur TypeError (durum degismez); dispose sonrasi no-op. */
   function setGeo(w) {
     if (disposed) return;
     if (w === null || typeof w !== 'object') throw new TypeError(`setGeo nesne olmali: ${w}`);
-    for (const k of ['cityNames', 'borders']) if (w[k] !== undefined && typeof w[k] !== 'boolean') throw new TypeError(`setGeo.${k} boolean olmali: ${w[k]}`);
-    geoWant = { cityNames: w.cityNames ?? geoWant.cityNames, borders: w.borders ?? geoWant.borders };
+    for (const k of ['cityNames', 'dataMap']) if (w[k] !== undefined && typeof w[k] !== 'boolean') throw new TypeError(`setGeo.${k} boolean olmali: ${w[k]}`);
+    geoWant = { cityNames: w.cityNames ?? geoWant.cityNames, dataMap: w.dataMap ?? geoWant.dataMap };
     geoSync();
   }
 
@@ -1233,7 +1233,7 @@ export function createEarth(el, config = {}, opts = {}) {
     getAutoRotate: () => ({ ...cfg.autoRotate }),
     setUsers, // dilim 4b
     setGeo, // sehir adlari (11-27)
-    /** {cityNames, borders} istenen durum (kopya). */
+    /** {cityNames, dataMap} istenen durum (kopya). */
     getGeo: () => ({ ...geoWant }),
     /** Geo hata geri cagrisi: (Error) => void; yoksa console.warn. Yukleme/ayar hatasi cokertmez. */
     onerror: null,

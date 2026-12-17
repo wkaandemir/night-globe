@@ -3,8 +3,8 @@
 export const GEO_DEFAULTS = Object.freeze({ baseUrl: 'geo/', maxLabels: 40 });
 
 /**
- * @param {object} [raw] config.geo: {baseUrl, maxLabels (0..200 tamsayi), bordersUrl}
- * bordersUrl (sinir cizgileri, dil bagimsiz): varsayilan defaultBase + 'sinir.bin' (baseUrl'den bagimsiz; tr/ klasorunde kopya yok).
+ * @param {object} [raw] config.geo: {baseUrl, maxLabels (0..200 tamsayi), dataMapUrl}
+ * dataMapUrl (veri haritasi cizgileri, dil bagimsiz): varsayilan defaultBase + 'harita.bin' (baseUrl'den bagimsiz; tr/ klasorunde kopya yok).
  */
 export function resolveGeo(raw, defaultBase = GEO_DEFAULTS.baseUrl) {
   if (raw != null && (typeof raw !== 'object' || Array.isArray(raw))) throw new TypeError(`config.geo nesne olmali: ${raw}`);
@@ -13,9 +13,9 @@ export function resolveGeo(raw, defaultBase = GEO_DEFAULTS.baseUrl) {
   if (typeof b !== 'string') throw new TypeError(`geo.baseUrl dize olmali: ${b}`);
   const m = g.maxLabels ?? GEO_DEFAULTS.maxLabels;
   if (!Number.isInteger(m) || m < 0 || m > 200) throw new RangeError(`geo.maxLabels 0..200 tamsayi olmali: ${m}`);
-  const u = g.bordersUrl ?? `${defaultBase}sinir.bin`;
-  if (typeof u !== 'string') throw new TypeError(`geo.bordersUrl dize olmali: ${u}`);
-  return { baseUrl: b === '' || b.endsWith('/') ? b : `${b}/`, maxLabels: m, bordersUrl: u };
+  const u = g.dataMapUrl ?? `${defaultBase}harita.bin`;
+  if (typeof u !== 'string') throw new TypeError(`geo.dataMapUrl dize olmali: ${u}`);
+  return { baseUrl: b === '' || b.endsWith('/') ? b : `${b}/`, maxLabels: m, dataMapUrl: u };
 }
 
 /** Doku klasoru (assetBase) yanindaki geo/ klasoru: '../textures/' -> '../geo/', 'textures/' -> 'geo/'. */

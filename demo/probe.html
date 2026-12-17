@@ -1766,7 +1766,7 @@
             const e = createEarth(bigG, GB, { assetBase: '../textures/' });
             try {
               await e.ready;
-              check('geo: varsayilan KAPALI (getGeo: cityNames ve borders false, sahnede cizgi yok)', JSON.stringify(e.getGeo()) === '{"cityNames":false,"borders":false}' && lineCount(e) === 0, JSON.stringify(e.getGeo()));
+              check('geo: varsayilan KAPALI (getGeo: cityNames ve dataMap false, sahnede cizgi yok)', JSON.stringify(e.getGeo()) === '{"cityNames":false,"dataMap":false}' && lineCount(e) === 0, JSON.stringify(e.getGeo()));
               // sehir adlari: <= 40 DOM, zoom 3'te en az 1
               e.setView({ zoom: 3 });
               e.setUsers([{ lat: 41, lon: 29, count: 1e6 }, { lat: 39.9, lon: 32.9, count: 5e5, name: 'Ankara' }, { lat: 30, lon: 31.2, count: 1e5 }]); // etiket yalniz kullanici olan yerde

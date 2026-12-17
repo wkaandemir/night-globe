@@ -58,7 +58,7 @@ Serve `public/textures/` at `assetBase` and `public/geo/` next to it (`textures/
 npx vite
 ```
 
-Open `http://localhost:5199/demo/index.html`. It opens with 3000 random test users (fixed seed) and city names off. Useful query parameters: `?users=<n>` (0 - 10000 random users), `?rotate=0`, `?names=1` (city and country labels), `?borders=1` (country and province borders), `?overlay=1` (sample markers), `?haze=0`, `?glints=0` (turn off the warm haze / star glints), `?patch=0` (disable the near-zoom night patch), `?perf=1` (frame-time box), `?quality=low|medium|high`.
+Open `http://localhost:5199/demo/index.html`. It opens with 3000 random test users (fixed seed) and city names off. Useful query parameters: `?users=<n>` (0 - 10000 random users), `?rotate=0`, `?names=1` (city and country labels), `?map=1` (dark data map when zoomed in), `?overlay=1` (sample markers), `?haze=0`, `?glints=0` (turn off the warm haze / star glints), `?patch=0` (disable the near-zoom night patch), `?perf=1` (frame-time box), `?quality=low|medium|high`.
 
 ## Look and behavior
 
@@ -67,7 +67,7 @@ Open `http://localhost:5199/demo/index.html`. It opens with 3000 random test use
 - **Clouds.** NASA Blue Marble cloud texture. If it fails to load, the globe opens without clouds and `onerror` fires once.
 - **Camera tilt** follows zoom: flat at zoom <= 1.3, tilting as you zoom in.
 - **Labels.** Off by default (`layers: { cityNames: true }`). No labels on the full globe (zoom < 1.3); country names appear only for countries that have users, city names only where users are. Names come from Natural Earth (`public/geo/`, English; Turkish in `public/geo/tr/`).
-- **Borders.** Off by default (`layers: { borders: true }`). Nothing shows on the full globe. Country land borders (solid) fade in between zoom 1.2 and 1.8, the same range as country names. Province/state (admin-1) borders (dashed) fade in from zoom 1.8 to 2.6 and get a little stronger up to 4.5. Lines are drawn under the clouds and fade out toward the horizon.
+- **Dark data map.** Off by default (`layers: { dataMap: true }`). The space view is unchanged up to zoom 2.8. Between 2.8 and 3.4 the globe crossfades into a flat dark map, which stays through the tiled maximum of 4.5. The map has near-black land, darker sea, a thin grey coastline, gold country borders and dashed province/state (admin-1) borders, with city lights as warm dots on top. Clouds, the night-texture glow, star glints and most of the atmosphere haze are covered or faded out.
 
 ## Config
 
@@ -79,9 +79,9 @@ createEarth(el, {
   quality: 'auto',                                    // 'auto' | 'high' | 'medium' | 'low'
   zoomFade: true,                                     // fade atmosphere/limb/flare when zoomed in
   autoRotate: { enabled: false, speed: 4, resumeMs: 2000 },
-  layers: { cityNames: false, borders: false, cities: false, bloom: true, stars: true, clouds: true, haze: true, glints: true },
+  layers: { cityNames: false, dataMap: false, cities: false, bloom: true, stars: true, clouds: true, haze: true, glints: true },
   users: { gainMax: 0, saturation: 1e7, radiusDeg: 2.5, boostMax: 1.0, maxPoints: 64 },
-  geo: { baseUrl: '../geo/', maxLabels: 40, bordersUrl: '../geo/sinir.bin' },
+  geo: { baseUrl: '../geo/', maxLabels: 40, dataMapUrl: '../geo/harita.bin' },
   nightPatch: { minZoom: 3.5 },                       // false disables; see "Night patch"
 });
 ```
@@ -106,7 +106,7 @@ Invalid values throw `TypeError` / `RangeError` before the renderer is created (
 | `dragPose()` | Deviation from the opening view `{yaw, pitch}` in degrees. |
 | `setUsers(points)` / `getUsers()` | `points = [{lat, lon, count, name?}]`. Atomic: invalid input throws and keeps the previous state. `getUsers()` returns `{points, total, dots}`. |
 | `getUserStats()` | `{ lit, glints }`. |
-| `setGeo({cityNames?, borders?})` / `getGeo()` | Toggle city/country labels and border lines; `getGeo()` returns `{cityNames, borders}`. |
+| `setGeo({cityNames?, dataMap?})` / `getGeo()` | Toggle city/country labels and the dark data map; `getGeo()` returns `{cityNames, dataMap}`. |
 | `addMarker` / `removeMarker` / `markerScreen` | Overlay markers (see `src/overlay.js`). |
 | `setAutoRotate({enabled?, speed?})` / `getAutoRotate()` | Automatic rotation (off by default; respects `prefers-reduced-motion`). |
 | `setQuality(q)` / `getQuality()` | Manual quality tier or `'auto'`. |
@@ -137,17 +137,19 @@ earth.setGeo({ cityNames: false });
 
 The label code is a separate lazy chunk (`import('./geo/layer.js')`) and is only fetched when labels are enabled; make sure your bundler emits dynamic imports as separate files. If `sehir.json` or `ulke.json` fails to load, the globe keeps working and `onerror` fires once per file.
 
-### Borders
+### Dark data map
 
 ```js
-const earth = createEarth(el, { layers: { borders: true } });
-earth.setGeo({ borders: false });
+const earth = createEarth(el, { layers: { dataMap: true } });
+earth.setGeo({ dataMap: false });
 ```
 
-- **Loading.** The border code is a second lazy chunk (`import('./geo/borders.js')`, about 2.3 KB gzip), loaded only when `borders` is on. Its data, `sinir.bin` (160 KB, 120 KB gzip), is requested once, only when borders are on and the zoom reaches 1.0. With borders off nothing is downloaded or drawn.
-- **Location.** The default is `geo/sinir.bin` next to the textures folder, independent of `geo.baseUrl`, so `geo/tr/` needs no copy. Override it with `geo: { bordersUrl }`.
-- **Rendering.** All lines are one indexed line geometry (a single draw call). The province dash is computed in the shader. While the lines are fully faded out they are hidden.
-- **Errors.** A load error fires `onerror` once; turning borders off and on again retries.
+- **Zoom.** Below zoom 2.8 nothing is drawn and the space view is unchanged. From 2.8 to 3.4 the map crossfades in (smoothstep), and it stays fully on up to 4.5.
+- **Loading.** The code is a second lazy chunk (`import('./geo/datamap.js')`, about 3.8 KB gzip), loaded only when `dataMap` is on. Its line data, `harita.bin` (164 KB, 122 KB gzip; country and province borders), is requested once, only when the option is on and the zoom reaches 2.4. With the option off nothing is downloaded or drawn.
+- **Land, sea and coastline.** These come from the blue-marble day texture the globe already loads (the same ocean mask the earth shader uses), so they add no download. City lights come from the night texture times the user mask, the same as on the globe.
+- **Location.** The default is `geo/harita.bin` next to the textures folder, independent of `geo.baseUrl`, so `geo/tr/` needs no copy. Override it with `geo: { dataMapUrl }`.
+- **Rendering.** The map is one extra sphere mesh that reuses the earth geometry and texture uniforms. All border lines are one indexed line geometry (a single draw call), and the province dash is computed in the shader. User dots and markers stay on top. While the map is fully faded out, both objects are hidden.
+- **Errors.** A load error fires `onerror` once; the dark base map still shows without lines. Turning the option off and on again retries.
 
 ## Night patch (near-zoom detail)
 
