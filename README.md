@@ -188,7 +188,9 @@ The map files are generated, not hand-made. Edit the `AYAR.harita` layers in `sc
 
 - Each line type has a Natural Earth source and a simplification tolerance (`tol`). Set `kaynak: null` to drop a type (district borders are off this way).
 - `seyrek` drops province/state borders in countries whose units are too small to read at this scale (for example North Macedonia or Slovenia). Lower it to keep more countries, raise it to drop more. The script logs which countries were dropped.
-- `atla` drops province/state borders for listed countries outright (Cyprus: only the south has them in Natural Earth). `birlestir` on the country layer merges units into one country so no border is drawn between them (the UK bases and the UN buffer zone on Cyprus are merged into Cyprus; the Northern Cyprus border stays).
+- `atla` drops province/state borders for listed countries outright (Cyprus: only the south has them in Natural Earth). `birlestir` on the country layer merges units into one country so no border is drawn between them (the UK bases and the UN buffer zone on Cyprus are merged into Cyprus; the Northern Cyprus border stays). The country-name layer has the same option, so the bases don't get their own label.
+- `AD_DUZELT` fixes outdated or odd names (key `ADM0_A3:NAME`, per language; `null` drops a point). `EK_SEHIR` adds province capitals missing from Natural Earth (from Wikidata, CC0).
+- The coastline in `kara.bin` uses `tol: 0.02` (about 2 km). Finer costs size: 0.01 is +36% (538 -> 733 KB gzip), 0.005 is +86% (999 KB gzip).
 
 ## Night patch (near-zoom detail)
 

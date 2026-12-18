@@ -104,3 +104,48 @@ describe('adSec ulke adi (TUR bakis acisi)', async () => {
     expect(adSec(p, 'en')).toBe('Cyprus');
   });
 });
+
+describe('EK_SEHIR (NE disi il merkezleri, Wikidata)', async () => {
+  const { sehirler, EK_SEHIR } = await import('../scripts/veri-hazirla.mjs');
+  const ayar = { step: 0.01, minPop: 100000, tier: [3000000, 800000], ilMerkezi: true };
+  it('9 il, Turkiye kutusu icinde, kaynak ogesi var', () => {
+    expect(EK_SEHIR.map((f) => f.properties.NAME).sort()).toEqual(
+      ['Aksaray', 'Ardahan', 'Bartın', 'Bayburt', 'Düzce', 'Iğdır', 'Osmaniye', 'Yalova', 'Şırnak']);
+    for (const { properties: p } of EK_SEHIR) {
+      expect(p.LATITUDE).toBeGreaterThan(35.8); expect(p.LATITUDE).toBeLessThan(42.1);
+      expect(p.LONGITUDE).toBeGreaterThan(26); expect(p.LONGITUDE).toBeLessThan(44.9);
+      expect(p.wikidata).toMatch(/^Q\d+$/);
+    }
+  });
+  it('ek kapali: eklenmez; acik: hepsi kademe 2', () => {
+    expect(sehirler({ features: [] }, ayar).n).toEqual([]);
+    const s = sehirler({ features: [] }, { ...ayar, ek: true });
+    expect(s.n.length).toBe(9);
+    expect(s.tc).toEqual([0, 0, 9]);
+  });
+  it('public/geo/sehir.json icinde (en ve tr)', () => {
+    for (const d of ['../public/geo/sehir.json', '../public/geo/tr/sehir.json']) {
+      const n = JSON.parse(fs.readFileSync(new URL(d, import.meta.url), 'utf8')).n;
+      for (const ad of ['Ardahan', 'Iğdır', 'Şırnak', 'Düzce']) expect(n).toContain(ad);
+    }
+  });
+});
+
+describe('ulkeler birlestir', () => {
+  const kare = (x0, y0, x1, y1) => ({ type: 'Polygon', coordinates: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]] });
+  const geo = { features: [
+    { properties: { ADM0_A3: 'CYP', NAME: 'Cyprus', LABEL_X: -135, LABEL_Y: 45, MIN_LABEL: 1, POP_EST: 1e6 }, geometry: kare(-180, 0, -90, 90) },
+    { properties: { ADM0_A3: 'ESB', NAME: 'Dhekelia', LABEL_X: 135, LABEL_Y: -45, MIN_LABEL: 5, POP_EST: 1e4 }, geometry: kare(90, -90, 180, 0) },
+  ] };
+  it('birim listeye girmez, hucresi hedefin adini alir', () => {
+    expect(ulkeler(geo, { step: 0.01, grid: 90 }).n).toEqual(['Cyprus', 'Dhekelia']);
+    const u = ulkeler(geo, { step: 0.01, grid: 90, birlestir: { ESB: 'CYP' } });
+    expect(u.n).toEqual(['Cyprus']);
+    expect(u.rle).toEqual([1, 1, 0, 6, 1, 1]);
+  });
+  it('public/geo/ulke.json: us adi yok', () => {
+    const n = JSON.parse(fs.readFileSync(new URL('../public/geo/ulke.json', import.meta.url), 'utf8')).n;
+    expect(n).toContain('Cyprus');
+    expect(n.some((a) => /Dhekelia|Akrotiri/.test(a))).toBe(false);
+  });
+});

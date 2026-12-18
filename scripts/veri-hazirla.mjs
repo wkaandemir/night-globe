@@ -21,8 +21,10 @@ const BASE = `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${N
 
 // Kademe ayarlari (olcumle secildi).
 export const AYAR = {
-  sehir: { kaynak: 'ne_10m_populated_places', step: 0.01, minPop: 100000, tier: [3000000, 800000], ilMerkezi: true },
-  ulke: { kaynak: 'ne_10m_admin_0_countries_tur', step: 0.01, grid: 0.5 }, // ulke adi + ulke izgarasi (TUR bakis acisi; yalniz 10m var)
+  sehir: { kaynak: 'ne_10m_populated_places', step: 0.01, minPop: 100000, tier: [3000000, 800000], ilMerkezi: true, ek: true },
+  // ulke adi + ulke izgarasi (TUR bakis acisi; yalniz 10m var). birlestir: Kibris'taki Ingiliz usleri (Akrotiri, Dhekelia) ayri ulke adi
+  // almaz, hucreleri Kibris'a yazilir (sinir katmanindaki birlestir ile ayni).
+  ulke: { kaynak: 'ne_10m_admin_0_countries_tur', step: 0.01, grid: 0.5, birlestir: { WSB: 'CYP', ESB: 'CYP' } },
   // Karanlik veri haritasi cizgileri (harita.bin): ulke kara siniri + il/eyalet (admin-1) + nehir + yol. Hepsi 10m.
   // tol: Douglas-Peucker toleransi (derece; 0.02 ~ 2.2 km, en yakin zoom 4.5'te < 1 px). Su gostergesi (boundary indicator) alinmaz.
   harita: {
@@ -173,6 +175,25 @@ export const AD_DUZELT = {
   'SYR:Idlib': { tr: 'İdlib' },
 };
 
+/**
+ * Natural Earth'te hic olmayan il merkezleri (Turkiye'nin 1989-1999 arasi kurulan 9 ili). Kaynak: Wikidata (CC0), il ogesinin
+ * baskenti (P36) olan sehrin koordinati (P625) ve nufusu (P1082, sorguda donen en buyuk deger; yalniz sira icin). Sorgu:
+ * ?il wdt:P31 wd:Q48336; wdt:P36 ?sehir. ?sehir wdt:P625 ?k; wdt:P1082 ?n. Alanlar NE populated_places adlariyla ayni.
+ */
+export const EK_SEHIR = [
+  ['Aksaray', 'Aksaray', 38.3686, 34.0297, 253113, 'Q182025'],
+  ['Osmaniye', 'Osmaniye', 37.075, 36.25, 252186, 'Q181379'],
+  ['Düzce', 'Düzce', 40.841667, 31.158333, 240633, 'Q206885'],
+  ['Iğdır', 'Iğdır', 39.92371, 44.045, 137613, 'Q483331'],
+  ['Yalova', 'Yalova', 40.655556, 29.275, 133109, 'Q205942'],
+  ['Şırnak', 'Şırnak', 37.516389, 42.461111, 93431, 'Q131495'],
+  ['Bartın', 'Bartın', 41.634444, 32.3375, 84626, 'Q211805'],
+  ['Bayburt', 'Bayburt', 40.254639, 40.226, 45081, 'Q211828'],
+  ['Ardahan', 'Ardahan', 41.116667, 42.7, 23295, 'Q202188'],
+].map(([NAME, NAME_TR, LATITUDE, LONGITUDE, POP_MAX, wikidata]) => ({
+  properties: { ADM0_A3: 'TUR', NAME, NAME_TR, LATITUDE, LONGITUDE, POP_MAX, ADM0CAP: 0, FEATURECLA: 'Admin-1 capital', wikidata },
+}));
+
 /** Ad secimi: en = NAME; tr = NAME_TR (yoksa NAME); AD_DUZELT once gelir. null = kaydi at. */
 export const adSec = (p, lang) => {
   const d = AD_DUZELT[`${p.ADM0_A3}:${p.NAME}`];
@@ -182,9 +203,9 @@ export const adSec = (p, lang) => {
 };
 
 /** Sehirleri kademeye ayirir; sirali sutunlu nesne dondurur. */
-export function sehirler(geo, { step, minPop, tier, ilMerkezi = false }, lang = 'en') {
+export function sehirler(geo, { step, minPop, tier, ilMerkezi = false, ek = false }, lang = 'en') {
   const S = 1 / step;
-  const L = geo.features
+  const L = [...geo.features, ...(ek ? EK_SEHIR : [])] // ek: EK_SEHIR (NE'de olmayan il merkezleri)
     .map((f) => {
       const p = f.properties, pop = p.POP_MAX || 0, cap = p.ADM0CAP === 1, il = p.FEATURECLA === 'Admin-1 capital';
       return { ad: adSec(p, lang), la: Math.round(p.LATITUDE * S), lo: Math.round(p.LONGITUDE * S), pop, cap, il, skor: pop * (cap ? 3 : 1) };
@@ -204,14 +225,18 @@ export function sehirler(geo, { step, minPop, tier, ilMerkezi = false }, lang = 
  * Izgara: grid derecelik esdikdortgen (satir 0 = kuzey 90), hucre merkezi cokgen icindeyse ulke no + 1 (cift-tek kurali, satir taramasi).
  * Hucresi kalmayan kucuk ulke (nufus >= 1 milyon) etiket noktasinin bos hucresine yazilir. RLE: [deger, uzunluk, ...] satir satir birlesik.
  */
-export function ulkeler(geo, { step, grid }, lang = 'en') {
+export function ulkeler(geo, { step, grid, birlestir = {} }, lang = 'en') {
   const S = 1 / step, W = Math.round(360 / grid), H = Math.round(180 / grid);
-  const L = geo.features
+  const T = geo.features
     .map((f) => ({ p: f.properties, g: f.geometry }))
     .filter((u) => u.g && Number.isFinite(u.p.LABEL_X) && Number.isFinite(u.p.LABEL_Y))
     .sort((a, b) => (a.p.MIN_LABEL ?? 9) - (b.p.MIN_LABEL ?? 9) || (b.p.POP_EST || 0) - (a.p.POP_EST || 0));
+  // birlestir {ADM0_A3: hedef}: birim listeye girmez, hucreleri hedefin numarasini alir (hedef yoksa kendisi kalir)
+  const L = T.filter((u) => !(u.p.ADM0_A3 in birlestir && T.some((h) => h.p.ADM0_A3 === birlestir[u.p.ADM0_A3])));
+  const no = (u) => { const h = L.findIndex((x) => x.p.ADM0_A3 === birlestir[u.p.ADM0_A3]); return u.p.ADM0_A3 in birlestir && h >= 0 ? h : L.indexOf(u); };
   const cells = new Uint16Array(W * H);
-  L.forEach((u, i) => {
+  T.forEach((u) => {
+    const i = no(u);
     const polys = u.g.type === 'Polygon' ? [u.g.coordinates] : u.g.type === 'MultiPolygon' ? u.g.coordinates : [];
     let n = 0;
     for (const rings of polys) {
