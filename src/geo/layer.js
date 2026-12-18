@@ -12,14 +12,14 @@ export { resolveGeo, siblingGeoBase } from './config.js';
 const FILE = 'sehir.json';
 const CFILE = 'ulke.json'; // gece-ornek (11-28): Turkce ulke adlari + ulke izgarasi (Natural Earth, kamu mali)
 // Gece-ornek: ulke adi stili (buyuk harf, aralikli, soluk); sehir adinda nokta YOK (ad isigin yanina yazilir).
-const COUNTRY_CSS = 'font:600 11px/14px system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase';
+const COUNTRY_CSS = 'padding-left:0;font:600 11px/14px system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase'; // noktaya ortali (translateX(-50%))
 const COUNTRY_CW = 9.6; // ulke adi harf genisligi (px, buyuk harf + aralik): cakisma kutusu
 const CITY_CSS = 'height:16px;line-height:16px;font:600 13px/16px system-ui,sans-serif;letter-spacing:.02em'; // sehir adi (11px silikti)
 const CITY_CW = 8.3, CITY_H = 16, COUNTRY_H = 14; // cakisma kutusu: sehir 13px harf genisligi/satir yuksekligi; ulke eski kutu
 const MIN_F = 0.12; // pickLabels varsayilan minF ile ayni: f <= MIN_F adayi elenir (arka yuz/ufuk)
 const HOLD = Math.log(2); // etiket histerezisi: onceki karede gorunen aday siralamada +HOLD puan; p = -ln(1 + sira) oldugundan bu "sira degeri yariya iner" demektir
 
-// Etiket rengi (tasarim tur 4): soguk gri, deniz renginde ince hale; sicak renk yalniz kisi.
+// Etiket rengi (tasarim tur 5): notr gri (zemin notr), deniz renginde hale; ulke adinda isik kumesi icinde okunsun diye genis hale; sicak renk yalniz kisi.
 // Renk/golge katman kokunde CSS degiskeni (THEME_CSS).
 const LABEL_CSS = 'position:absolute;left:0;top:0;height:14px;line-height:14px;padding-left:6px;white-space:nowrap;'
   + 'font:500 11px/14px system-ui,sans-serif;letter-spacing:.02em';
@@ -28,7 +28,7 @@ const TXT_CSS = 'color:var(--eg-c);text-shadow:var(--eg-s)';
 const DOT_CSS = 'position:absolute;left:-1px;top:5.5px;width:3px;height:3px;border-radius:50%;background:var(--eg-d)';
 const LAYER_CSS = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
 // Tek gece gorunumu: gunduz temasi kaldirildi; renk/golge degiskenleri sabit, katman kokunde bir kez yazilir.
-const THEME_CSS = '--eg-c:#c8d0dc;--eg-d:#838ea1;--eg-s:0 0 2px #07090e,0 0 4px rgba(7,9,14,.85);--eg-sc:0 0 2px #07090e,0 0 4px rgba(7,9,14,.85)';
+const THEME_CSS = '--eg-c:#cdcfd3;--eg-d:#8b8d92;--eg-s:0 0 2px #030304,0 0 4px rgba(3,3,4,.85);--eg-sc:0 0 3px #030304,0 0 8px rgba(3,3,4,.9)';
 
 /**
  * @param {object} o {globe, camera, el, win, frame: {c, k}, cfg (resolveGeo), getZoom, render, onError}
@@ -191,8 +191,8 @@ export function createGeoLayer({ globe, camera, el, win, frame, cfg, getZoom, re
       n.ci = e.i; next.set(e.i, n);
       if (n.name !== e.name) { n.tx.textContent = e.name; n.name = e.name; }
       const kind = cities.cands[e.i].kind === 'country' ? 'country' : 'city';
-      if (n.kind !== kind) { n.kind = kind; n.d.style.cssText = kind === 'country' ? `${LABEL_CSS};${COUNTRY_CSS}` : `${LABEL_CSS};${CITY_CSS}`; n.d.dataset.kind = kind; n.tx.style.cssText = kind === 'country' ? 'color:#66728a;text-shadow:var(--eg-sc)' : TXT_CSS; n.tr = n.op = ''; n.shown = false; }
-      const tr = `translate(${e.x.toFixed(1)}px, ${(e.y - (kind === 'country' ? 7 : 8)).toFixed(1)}px)`, op = e.a.toFixed(2);
+      if (n.kind !== kind) { n.kind = kind; n.d.style.cssText = kind === 'country' ? `${LABEL_CSS};${COUNTRY_CSS}` : `${LABEL_CSS};${CITY_CSS}`; n.d.dataset.kind = kind; n.tx.style.cssText = kind === 'country' ? 'color:#6e7076;text-shadow:var(--eg-sc)' : TXT_CSS; n.tr = n.op = ''; n.shown = false; }
+      const tr = kind === 'country' ? `translate(${e.x.toFixed(1)}px, ${(e.y - 7).toFixed(1)}px) translateX(-50%)` : `translate(${e.x.toFixed(1)}px, ${(e.y - 8).toFixed(1)}px)`, op = e.a.toFixed(2);
       if (n.tr !== tr) { n.d.style.transform = tr; n.tr = tr; }
       if (n.op !== op) { n.d.style.opacity = op; n.op = op; }
       if (!n.shown) { n.d.style.display = ''; n.shown = true; }

@@ -14,6 +14,10 @@
       #nav button { font: inherit; color: inherit; background: rgba(0, 0, 0, 0.55); padding: 6px 12px;
         border: 1px solid rgba(255, 240, 220, 0.35); border-radius: 6px; cursor: pointer; }
       #nav button:hover { background: rgba(255, 240, 220, 0.15); }
+      /* Tasarim tur 5: ipucu sehir adlarinin ustunde okunsun (zemin); dokunmatikte fare dili yerine dokunma dili */
+      #hint { background: rgba(0, 0, 0, 0.6); padding: 5px 10px; border-radius: 6px; }
+      #hint .t { display: none; }
+      @media (hover: none) { #hint .m { display: none; } #hint .t { display: inline; } }
       /* Dilim 4b: kullanici sayisi kaydiricisi (sol-ust; #nav sol-altta, 390 px'de cakismaz) */
       /* Dilim 4c: sol-ust panel kutusu; kullanici kaydiricisi ve isik dugmeleri alt alta (cakismaz, 390 px'de tasmaz) */
       #panels { position: fixed; left: 12px; top: 12px; width: min(300px, calc(100vw - 24px)); display: flex;
@@ -35,12 +39,12 @@
   </head>
   <body>
     <div id="earth"></div>
-    <div id="nav"><span id="hint">drag to rotate, scroll to zoom, double-click to fly</span><button id="reset" type="button">Reset</button></div>
+    <div id="nav"><span id="hint"><span class="m">drag to rotate, scroll to zoom, double-click to fly</span><span class="t">drag to rotate, pinch to zoom, double-tap to fly</span></span><button id="reset" type="button">Reset</button></div>
     <div id="panels">
       <div id="users">
         <label for="ucount"><span>Users</span><b id="uval">0</b></label>
         <input id="ucount" type="range" min="0" max="1000" step="1" value="0" aria-label="Number of users (0 - 10,000)" />
-        <label><span>lit locations:</span><b id="dval">0</b></label>
+        <label><span>Lit locations</span><b id="dval">0</b></label>
         <button id="reseed" type="button">Reshuffle</button>
         <span id="uerr" class="err" role="alert" hidden></span>
         <small>Test data: positions are random, weighted by population; not real users.</small>

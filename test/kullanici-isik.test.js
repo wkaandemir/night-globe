@@ -4,7 +4,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createEarth } from '../src/createEarth.js';
-import { userLabelCands, USER_MATCH_DEG } from '../src/geo/labels.js';
+import { userLabelCands, USER_MATCH_DEG, TIER_W } from '../src/geo/labels.js';
 import { dotSizeFor } from '../src/lights.js';
 import { resolveUsers } from '../src/users.js';
 
@@ -57,6 +57,14 @@ describe('userLabelCands (saf)', () => {
     expect(r.map((e) => e.name)).toEqual(['Istanbul', 'Izmir']);
     expect(r[0].p).toBeCloseTo(0, 12);
     expect(r[1].p).toBeCloseTo(-Math.LN2, 12);
+  });
+  it('kademe cezasi: kucuk sehir (kademe 2) count fazla olsa da buyuk sehrin (kademe 0) arkasinda; p = -ln(1+sira) - TIER_W * kademe', () => {
+    expect(TIER_W).toBe(3);
+    const c = [{ name: 'Buyuk', t: 0, lat: 0, lon: 0 }, { name: 'Kucuk', t: 2, lat: 10, lon: 10 }];
+    const r = userLabelCands([{ lat: 10, lon: 10, count: 90 }, { lat: 0, lon: 0, count: 3 }], c);
+    expect(r.map((e) => e.name)).toEqual(['Buyuk', 'Kucuk']);
+    expect(r[0].p).toBeCloseTo(-Math.LN2, 12); // sira 1, kademe 0
+    expect(r[1].p).toBeCloseTo(-6, 12); // sira 0, kademe 2: 0 - 3 * 2
   });
   it('ayni veri sehrine dusen iki adsiz nokta birlesir (tek aday, count toplanir)', () => {
     const r = userLabelCands([{ lat: 41, lon: 29, count: 2 }, { lat: 41.5, lon: 29.5, count: 3 }], CITIES);

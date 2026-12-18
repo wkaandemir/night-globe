@@ -171,9 +171,17 @@ export const AD_DUZELT = {
   'TUR:Sakarya': { en: 'Adapazarı', tr: 'Adapazarı' }, // il merkezi kaydi; ayni yerdeki ikinci nokta atilir
   'TUR:Adapazarı': null,
   'SYR:Al Hasakah': { tr: 'Haseke' },
-  'CYP:Cyprus': { tr: 'Güney Kıbrıs Rum Yönetimi' }, // ulke adi (ulke.json): Turkiye'nin resmi kullanimi (TUR bakis acisi)
+  // ulke adlari (ulke.json): Turkiye'nin resmi kullanimi (TUR bakis acisi); haritada yaygin kisaltma (tam ad 25-29 harf, komsu ulkeye tasiyordu)
+  'CYP:Cyprus': { tr: 'GKRY' }, // Guney Kibris Rum Yonetimi
+  'CYN:N. Cyprus': { tr: 'KKTC' }, // Kuzey Kibris Turk Cumhuriyeti
   'SYR:Idlib': { tr: 'İdlib' },
+  'LBN:Nabatiye et Tahta': { en: 'Nabatieh' }, // Ingilizcede yaygin yazim
+  'SYR:Al Qunaytirah': { en: 'Quneitra' },
+  'EGY:El Mansura': { en: 'Mansoura' },
 };
+
+// tr: Rumence virgullu s/t (U+0219/U+021B) Turkce yazimda cengelli s/t (U+015F/U+0163) olur (Bukres, Temesvar, Yas).
+const trHarf = (s) => s.replace(/ș/g, 'ş').replace(/Ș/g, 'Ş').replace(/ț/g, 'ţ').replace(/Ț/g, 'Ţ');
 
 /**
  * Natural Earth'te hic olmayan il merkezleri (Turkiye'nin 1989-1999 arasi kurulan 9 ili). Kaynak: Wikidata (CC0), il ogesinin
@@ -194,12 +202,12 @@ export const EK_SEHIR = [
   properties: { ADM0_A3: 'TUR', NAME, NAME_TR, LATITUDE, LONGITUDE, POP_MAX, ADM0CAP: 0, FEATURECLA: 'Admin-1 capital', wikidata },
 }));
 
-/** Ad secimi: en = NAME; tr = NAME_TR (yoksa NAME); AD_DUZELT once gelir. null = kaydi at. */
+/** Ad secimi: en = NAME; tr = NAME_TR (yoksa NAME; Rumence harfler Turkce yazima, trHarf); AD_DUZELT once gelir. null = kaydi at. */
 export const adSec = (p, lang) => {
   const d = AD_DUZELT[`${p.ADM0_A3}:${p.NAME}`];
   if (d === null) return null;
   if (d?.[lang]) return d[lang];
-  return lang === 'tr' ? (p.NAME_TR || '').trim() || p.NAME : p.NAME;
+  return lang === 'tr' ? trHarf((p.NAME_TR || '').trim() || p.NAME) : p.NAME;
 };
 
 /** Sehirleri kademeye ayirir; sirali sutunlu nesne dondurur. */

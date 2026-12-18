@@ -193,6 +193,12 @@ describe('userCountryCands / parseCountries / ulke.json', () => {
     expect(userCountryCands([{ lat: -15, lon: 15, count: 9 }], c)).toEqual([]);
     expect(userCountryCands([{ lat: 45, lon: -135, count: 9 }], c).map((e) => e.name)).toEqual(['Aland']);
   });
+  it('kendi hucresi bos kullanici: 2 hucre icindeki EN YAKIN ulke (ilk taranan degil)', () => {
+    // 12 x 6 izgara (grid 30): (satir 0, sutun 6) = Kuzey, merkez lat 75; (satir 3, sutun 6) = Guney, merkez lat -15.
+    // Kullanici lat 20, lon 15 -> satir 2 sutun 6 (bos). Uzaklik: Kuzey 55, Guney 35 derece -> Guney.
+    const c = parseCountries({ v: 1, step: 0.01, grid: 30, w: 12, h: 6, n: ['Kuzey', 'Guney'], la: [7500, -1500], lo: [1500, 1500], rle: [0, 6, 1, 1, 0, 35, 2, 1, 0, 29] });
+    expect(userCountryCands([{ lat: 20, lon: 15, count: 4 }], c).map((e) => e.name)).toEqual(['Guney']);
+  });
   it('public/geo/ulke.json: butunluk (izgara dolu, Ingilizce ad, Turkey/France kullanicisi ulkeyi bulur), gzip <= 40 KB', () => {
     const buf = fs.readFileSync(new URL('../public/geo/ulke.json', import.meta.url));
     expect(zlib.gzipSync(buf, { level: 9 }).length).toBeLessThanOrEqual(40 * 1024);

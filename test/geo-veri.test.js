@@ -100,8 +100,22 @@ describe('adSec ulke adi (TUR bakis acisi)', async () => {
   const { adSec } = await import('../scripts/veri-hazirla.mjs');
   const p = { ADM0_A3: 'CYP', NAME: 'Cyprus', NAME_TR: 'Kıbrıs Cumhuriyeti' };
   it('Turkcede resmi ad, Ingilizcede uluslararasi ad', () => {
-    expect(adSec(p, 'tr')).toBe('Güney Kıbrıs Rum Yönetimi');
+    expect(adSec(p, 'tr')).toBe('GKRY');
     expect(adSec(p, 'en')).toBe('Cyprus');
+  });
+  it('KKTC kisaltmasi, Ingilizcede kaynak ad', () => {
+    const k = { ADM0_A3: 'CYN', NAME: 'N. Cyprus', NAME_TR: 'Kuzey Kıbrıs Türk Cumhuriyeti' };
+    expect(adSec(k, 'tr')).toBe('KKTC');
+    expect(adSec(k, 'en')).toBe('N. Cyprus');
+  });
+  it('Turkcede Rumen virgullu harfler Turk harfine doner', () => {
+    expect(adSec({ ADM0_A3: 'ROU', NAME: 'Bucharest', NAME_TR: 'Bükreș' }, 'tr')).toBe('Bükreş');
+    expect(adSec({ ADM0_A3: 'ROU', NAME: 'Bucharest', NAME_TR: 'Bükreș' }, 'en')).toBe('Bucharest');
+  });
+  it('Ingilizce ad duzeltmeleri', () => {
+    expect(adSec({ ADM0_A3: 'LBN', NAME: 'Nabatiye et Tahta' }, 'en')).toBe('Nabatieh');
+    expect(adSec({ ADM0_A3: 'SYR', NAME: 'Al Qunaytirah' }, 'en')).toBe('Quneitra');
+    expect(adSec({ ADM0_A3: 'EGY', NAME: 'El Mansura' }, 'en')).toBe('Mansoura');
   });
 });
 

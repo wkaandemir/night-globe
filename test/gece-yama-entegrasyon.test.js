@@ -257,7 +257,7 @@ describe('kullanici isigi kurali: yama maskeden gecer (shader yapisi)', () => {
     expect(frag).toMatch(/\* um0 \* \$\{T\.ngHalo2\} \* uHaze;/);
     // yama sehir isigini maskeden SONRA degil ONCE (n/nb) girer: city hesabi yamadan sonra
     expect(frag.indexOf('if (uPatchOn > 0.0) {')).toBeLessThan(frag.indexOf('float city = smoothstep'));
-    expect(frag.indexOf('float city = smoothstep')).toBeLessThan(frag.indexOf('float um0 = texture2D(userMask, uv).r * (1.0 - uPrecise);'));
+    expect(frag.indexOf('float city = smoothstep')).toBeLessThan(frag.indexOf('float um0 = texture2D(userMask, uv).r * max(1.0 - 2.0 * uPrecise, 0.0);'));
   });
 
   it('uzak/orta gorunum ayni: yama dali yalniz uPatchOn > 0 iken; uPatchOn ilk degeri 0; yama sabitleri T tablosunda', () => {

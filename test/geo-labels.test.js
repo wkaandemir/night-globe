@@ -32,6 +32,13 @@ describe('pickLabels', () => {
     expect(names(pickLabels([a, b], view()))).toEqual(['Yuksek']);
     expect(names(pickLabels([b, a], view()))).toEqual(['Yuksek']);
   });
+  it('ulke adi kutusu noktaya ortali (sehir kutusu noktanin 6 px sagi)', () => {
+    // 'ABCDEFGH' x=100, ulke: [72,128]; 'AB' x=60 sehir: [66,80] -> ic ice, dusuk oncelikli elenir. Ayni ad sehir olsaydi [106,162]: ikisi de kalir.
+    const v = view({ lod: [1, 1, 1, 1] });
+    const ulke = { ...city('ABCDEFGH', 3, 9, 100, 100), kind: 'country' };
+    expect(names(pickLabels([ulke, city('AB', 0, 8, 60, 100)], v))).toEqual(['ABCDEFGH']);
+    expect(names(pickLabels([city('ABCDEFGH', 0, 9, 100, 100), city('AB', 0, 8, 60, 100)], v))).toEqual(['ABCDEFGH', 'AB']);
+  });
   it('kutu sinirlari: teget kabul, 1 px ic ice reddedilir', () => {
     // 'ABCD' x=100 -> [106,134]. Ikincisi x=128 -> [134,162] teget.
     const tegt = [city('ABCD', 0, 9, 100, 100), city('EFGH', 0, 8, 128, 100)];

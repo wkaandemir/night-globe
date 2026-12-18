@@ -1,7 +1,7 @@
 // Etiket secimi (saf, DOM yok): adaylar + gorunum -> en cok `max` etiket.
 // Aday: {name, t (kademe 0..2), p (oncelik: buyuk once), lat, lon, ...}. project(aday) -> {x, y (CSS px), f}:
 // f = yuzey normali ile kamera yonu kosinusu (f <= minF: arka yuz/ufuk, elenir; ufuk yakininda alfa duser).
-// lod: nameLod() ciktisi (kademe agirligi 0 ise elenir; alfa = agirlik). Kutu: noktanin 6 px sagi, h yuksek,
+// lod: nameLod() ciktisi (kademe agirligi 0 ise elenir; alfa = agirlik). Kutu: noktanin 6 px sagi (kind 'country': noktaya ortali), h yuksek,
 // ad.length*charW genis. Oncelik sirasiyla acgozlu yerlesim: cakisan dusuk oncelik elenir. Belirleyici (kararli siralama: esitlikte girdi sirasi).
 // Histerezis: prev (onceki karede gorunen aday indeksleri) uyelerine siralamada +hold puan; yeni aday ancak eski oncelik + hold'u asinca onu
 // yerinden eder (yanip sonme/sinir degisimi azalir). prev yok ya da hold 0 -> eski davranis. Gorunmeyen (elenen) aday bonusla geri gelmez.
@@ -10,13 +10,14 @@ export function pickLabels(cands, { project, lod, max = 40, vw = Infinity, vh = 
   cands.forEach((s, i) => {
     const w = lod[s.t], q = w > 0 && s.name ? project(s) : null;
     if (q && q.f > minF && Number.isFinite(q.x + q.y) && q.x >= 0 && q.x <= vw && q.y >= 0 && q.y <= vh)
-      c.push({ name: s.name, cw: s.cw || charW, h: s.h || h, x: q.x, y: q.y, a: w * Math.min(1, (q.f - minF) * 8), i, p: s.p || 0, r: (s.p || 0) + (hold > 0 && prev && prev.has(i) ? hold : 0) });
+      c.push({ name: s.name, mid: s.kind === 'country', cw: s.cw || charW, h: s.h || h, x: q.x, y: q.y, a: w * Math.min(1, (q.f - minF) * 8), i, p: s.p || 0, r: (s.p || 0) + (hold > 0 && prev && prev.has(i) ? hold : 0) });
   });
   c.sort((a, b) => b.r - a.r);
   const out = [], box = [];
   for (const e of c) {
     if (out.length >= max) break;
-    const b = [e.x + 6, e.x + 6 + e.name.length * e.cw, e.y - e.h / 2, e.y + e.h / 2];
+    const L = e.name.length * e.cw, x0 = e.mid ? e.x - L / 2 : e.x + 6; // ulke adi ulkenin ortasina (sola dayali uzun ad komsuya tasiyordu)
+    const b = [x0, x0 + L, e.y - e.h / 2, e.y + e.h / 2];
     if (box.some((o) => b[0] < o[1] && o[0] < b[1] && b[2] < o[3] && o[2] < b[3])) continue;
     box.push(b);
     out.push({ name: e.name, x: e.x, y: e.y, a: e.a, i: e.i });
@@ -35,7 +36,8 @@ const unit = (lat, lon) => {
 /**
  * Kullanici noktalarindan etiket adaylari (saf). Yalniz count > 0 noktalar.
  * name verilmisse o (kademe: siraya gore 0/1/2); yoksa USER_MATCH_DEG icindeki EN YAKIN veri sehri (ad ve kademe sehirden);
- * eslesme yoksa etiket yok. Ayni veri sehrine dusen noktalar birlesir (count toplanir). Oncelik p = -ln(1 + sira), sira count'a gore azalan.
+ * eslesme yoksa etiket yok. Ayni veri sehrine dusen noktalar birlesir (count toplanir). Oncelik p = -ln(1 + sira) - TIER_W * veri kademesi
+ * (sira count'a gore azalan; ad verilmis noktada kademe cezasi yok): sayilar yakinken buyuk sehir once (Istanbul kucuk komsusuna yenilmesin).
  * @param {{lat, lon, count, name?}[]} users
  * @param {{name, t, lat, lon}[]} cities veri sehirleri (derece)
  * @returns {{name, t, p, lat, lon, count}[]} p'ye gore azalan
@@ -54,6 +56,8 @@ function cityIndex(cities, g) {
   INDEX.set(cities, ix);
   return ix;
 }
+
+export const TIER_W = 3; // veri kademesi basina oncelik cezasi (ln sira birimi): kademe 2 sehir ~e^6 kat once siralanmali
 
 export function userLabelCands(users, cities, radiusDeg = USER_MATCH_DEG) {
   const cosR = Math.cos(radiusDeg * D2R);
@@ -88,12 +92,13 @@ export function userLabelCands(users, cities, radiusDeg = USER_MATCH_DEG) {
     }
   }
   list.sort((a, b) => b.count - a.count);
-  return list.map((e, i) => ({ ...e, t: e.t >= 0 ? e.t : i < 10 ? 0 : i < 25 ? 1 : 2, p: -Math.log1p(i) }));
+  return list.map((e, i) => ({ ...e, t: e.t >= 0 ? e.t : i < 10 ? 0 : i < 25 ? 1 : 2, p: -Math.log1p(i) - TIER_W * Math.max(0, e.t) })).sort((a, b) => b.p - a.p);
 }
 
 /**
  * Gece-ornek: ulke adi adaylari YALNIZ kullanicisi olan ulkelerde. countries: {n, la, lo (derece), w, h, grid, idx (Uint16Array, 0 = yok)}.
- * Kullanici hucresi bossa (kiyi/izgara) 2 hucre cevresinde en yakin dolu hucre. Oncelik p = -ln(1 + sira) - 3 (sira count azalan; ayni anda gorunurken sehir adlari once yerlesir).
+ * Kullanici hucresi bossa (kiyi/izgara) 2 hucre cevresinde kullaniciya EN YAKIN dolu hucre (hucre merkezi; ilk bulunan degil:
+ * kuzeyden tarama Larnaka/Baf kullanicisini KKTC'ye yaziyordu). Oncelik p = -ln(1 + sira) - 3 (sira count azalan; ayni anda gorunurken sehir adlari once yerlesir).
  * @returns {{name, t: 3, p, lat, lon, count, kind: 'country'}[]}
  */
 export function userCountryCands(users, countries) {
@@ -101,11 +106,18 @@ export function userCountryCands(users, countries) {
   for (const u of users) {
     if (!(u.count > 0)) continue;
     const cy = Math.min(h - 1, Math.max(0, Math.floor((90 - u.lat) / grid))), cx = Math.floor((u.lon + 180) / grid);
-    let id = 0;
-    for (let r = 0; r <= 2 && !id; r++) {
-      for (let y = cy - r; y <= cy + r && !id; y++) {
+    let id = idx[cy * w + (((cx % w) + w) % w)];
+    if (!id) {
+      const k = Math.cos(u.lat * D2R);
+      let bd = Infinity;
+      for (let y = cy - 2; y <= cy + 2; y++) {
         if (y < 0 || y >= h) continue;
-        for (let x = cx - r; x <= cx + r; x++) { const v = idx[y * w + (((x % w) + w) % w)]; if (v) { id = v; break; } }
+        for (let x = cx - 2; x <= cx + 2; x++) {
+          const v = idx[y * w + (((x % w) + w) % w)];
+          if (!v) continue;
+          const dy = 90 - (y + 0.5) * grid - u.lat, dx = ((x + 0.5) * grid - 180 - u.lon) * k, d = dx * dx + dy * dy;
+          if (d < bd) { bd = d; id = v; }
+        }
       }
     }
     if (id) by.set(id - 1, (by.get(id - 1) || 0) + u.count);

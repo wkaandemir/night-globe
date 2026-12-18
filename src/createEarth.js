@@ -280,7 +280,7 @@ const earthFrag = (maxPoints) => /* glsl */ `
     float ud = ux - 1.0; // >= 0
     float um = 1.0 + min(ud, ${f1(T.userKnee)}) + ${f1(T.userCap - 1 - T.userKnee)} * (1.0 - exp(-max(ud - ${f1(T.userKnee)}, 0.0) / ${f1(T.userCap - 1 - T.userKnee)})); // ud = 0 -> tam 1
     // Gece ornek: sehir isigi yalniz kullanici maskesi altinda (cityOn 1 ise her yerde). 0 kullanici -> maske 0 -> isik yok.
-    float um0 = texture2D(userMask, uv).r * (1.0 - uPrecise);
+    float um0 = texture2D(userMask, uv).r * max(1.0 - 2.0 * uPrecise, 0.0);
     float reveal = max(cityOn, um0);
     col += cc * pow(city, 1.0) * ${T.cityGain} * um * reveal * ${T.ngCity};
     // Sicak pus: sehir kumeleri cevresinde sonuk turuncu hale (bloom degil; esigin cok altinda).
@@ -1179,6 +1179,7 @@ export function createEarth(el, config = {}, opts = {}) {
   // Tam konum katmani (src/precise.js): tembel parca, kayik gecis baslangicindan (PRECISE_ZOOM[0] + pzShift) 0.5 once ve kullanici
   // varken yuklenir; hata -> onerror, katman kapanir. Gecis (uPrecise / preciseFade) katman VAR olana dek 0 / 1: eski noktalar ve maske
   // kalir (yuklenemezse kalici). Her render'da hesaplanir (setCameraZoom degil): katman sonradan gelince de dogru.
+  // Tasarim tur 5: shader'da bulanik doku isigi (um0) 1 - 2*uPrecise ile gecisin ilk yarisinda soner; keskin noktalarla ust uste binmez.
   function preciseSync() {
     const k = precise ? sm(PRECISE_ZOOM[0] + pzShift, PRECISE_ZOOM[1] + pzShift, curZoom) : 0;
     preciseUni.uPrecise.value = k;

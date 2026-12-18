@@ -31,11 +31,13 @@ const CSS = `
   border-radius: 6px; padding: 6px 12px; cursor: pointer; }
 #ng-set-btn:hover { background: rgba(255,240,220,.15); }
 #ng-set { position: fixed; left: 0; top: 0; bottom: 0; z-index: 10; width: min(300px, 100vw); box-sizing: border-box;
-  overflow-y: auto; overscroll-behavior: contain; padding: 46px 12px 14px; background: rgba(8,8,10,.96);
+  overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 14px; background: #08080a;
   border-right: 1px solid rgba(255,240,220,.18); font: 12px/1.3 system-ui, sans-serif; color: rgba(255,240,220,.88);
   transform: translateX(-100%); transition: transform .2s ease; scrollbar-width: thin; }
 #ng-set.open { transform: none; }
-#ng-set-st { position: fixed; left: 84px; top: 18px; z-index: 11; font: 11px system-ui, sans-serif; color: #e6b874; }
+#ng-set-st { position: fixed; left: 84px; top: 18px; z-index: 11; font: 11px system-ui, sans-serif; color: #cdcfd3; }
+#ng-set .head { position: sticky; top: 0; z-index: 1; height: 46px; margin: 0 -12px; background: #08080a;
+  border-bottom: 1px solid rgba(255,240,220,.1); }
 #ng-set details { border-top: 1px solid rgba(255,240,220,.1); padding: 2px 0 6px; }
 #ng-set summary { cursor: pointer; list-style: none; padding: 7px 0 5px; font-size: 11px; font-weight: 600;
   letter-spacing: .08em; text-transform: uppercase; color: rgba(255,240,220,.7); display: flex; justify-content: space-between; }
@@ -48,8 +50,13 @@ const CSS = `
 #ng-set .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 8px; }
 #ng-set label.cb { display: flex; align-items: center; gap: 5px; cursor: pointer; margin: 2px 0; }
 #ng-set input[type=range] { width: 110px; margin: 0; }
-#ng-set input[type=number] { width: 56px; }
-#ng-set input[type=number], #ng-set select { background: #111; color: inherit;
+#ng-set .off { opacity: .45; }
+#ng-set .row.ln input[type=range] { width: 80px; }
+#ng-set input[inputmode] { width: 56px; }
+#ng-set .grid3 .row > span { flex: none; }
+#ng-set .grid3 input[inputmode] { width: 100%; min-width: 0; box-sizing: border-box; }
+#ng-set .hex { font: 10px ui-monospace, monospace; opacity: .6; }
+#ng-set input[inputmode], #ng-set select { background: #111; color: inherit;
   border: 1px solid rgba(255,240,220,.25); border-radius: 4px; padding: 1px 4px; font: inherit; }
 #ng-set input[type=color] { width: 26px; height: 20px; padding: 0; border: 1px solid rgba(255,240,220,.25); background: none; cursor: pointer; }
 #ng-set output { min-width: 30px; text-align: right; font-variant-numeric: tabular-nums; opacity: .75; }
@@ -82,6 +89,7 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
   const btn = h('button', { id: 'ng-set-btn', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'ng-set' }, 'Settings');
   const status = h('span', { id: 'ng-set-st', role: 'status' });
   const box = h('aside', { id: 'ng-set', 'aria-label': 'Demo settings' });
+  box.append(h('div', { class: 'head' })); // kaydirinca icerik Close dugmesinin altina girmesin (opak ust serit)
   document.body.append(box, btn, status);
   const setOpen = (o) => {
     box.classList.toggle('open', o);
@@ -91,9 +99,9 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
     store('ng-settings-open', o ? '1' : '0');
   };
   btn.addEventListener('click', () => setOpen(!box.classList.contains('open')));
-  // Acik/kapali: ?settings=1 > son secim > genis ekranda acik
+  // Acik/kapali: ?settings=1 > son secim > kapali (tasarim tur 5: acik baslayinca haritanin ~%21'ini kapatiyordu)
   const stored = load('ng-settings-open');
-  setOpen(q.get('settings') === '1' || (stored == null ? innerWidth >= 768 : stored === '1'));
+  setOpen(q.get('settings') === '1' || stored === '1');
 
   const num = (k, d) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : d);
   let ms = {};
@@ -109,6 +117,9 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
   const ar = earth.getAutoRotate();
   const rotOn = checkbox('Auto-rotate', ar.enabled, (v) => { earth.setAutoRotate({ enabled: v }); saveUrl(); });
   const spin = range('Speed (deg/s)', 0, 30, 0.5, ar.speed, (v) => { earth.setAutoRotate({ speed: v }); saveUrl(); });
+  const spinSync = () => { spin.input.disabled = !rotOn.get(); spin.el.classList.toggle('off', !rotOn.get()); };
+  rotOn.input.addEventListener('change', spinSync);
+  spinSync();
   const tierOut = h('output', {}, earth.getQuality());
   const qual = select('Quality', ['auto', 'high', 'medium', 'low'], q.get('quality') || 'auto', (v) => {
     tierOut.textContent = earth.setQuality(v);
@@ -139,9 +150,9 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
   const lights = LIGHTS.map(([k, label]) => [k, swatch(label, ms.lights?.[k] ?? PRECISE_COLOR[k], styleLater)]);
   box.append(section('style', 'Map style', '', false,
     mz.el,
-    h('div', { class: 'sub' }, 'Areas'), h('div', { class: 'grid' }, ...fills.map((f) => f[2].el)),
+    h('div', { class: 'sub' }, 'Areas'), ...fills.map((f) => f[2].el),
     h('div', { class: 'sub' }, 'Lines'), ...lines.map((l) => l[3].el),
-    h('div', { class: 'sub' }, 'Single lights'), h('div', { class: 'grid3' }, ...lights.map((l) => l[1].el))));
+    h('div', { class: 'sub' }, 'Single lights'), ...lights.map((l) => l[1].el)));
 
   // ---- bolum: kure ve kamera (acilis ayarlari: arkada yeniden kurulum) ----
   const cur = earth.config.layers;
@@ -292,7 +303,7 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
   function resetAll() {
     for (const k of LAYERS) lay[k].set(DEFAULTS.layers[k]);
     patch.set(true); pitch.set(DEMO.pitch); zmax.set(DEMO.zmax); tilt.set(DEMO.tilt); az.set(DEMO.az);
-    rotOn.set(true); spin.set(DEMO.spin); qual.set('auto'); lang.set('English');
+    rotOn.set(true); spin.set(DEMO.spin); spinSync(); qual.set('auto'); lang.set('English');
     mz.set(MAP_FULL_ZOOM);
     for (const [, dc, inp] of fills) inp.set(dc);
     for (const [, dc, da, inp] of lines) { inp.set(dc); inp.setAlpha(da); }
@@ -327,13 +338,15 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
     input.value = String(val);
     const o = h('output', {}, fmt(val));
     input.addEventListener('input', () => { o.textContent = fmt(Number(input.value)); on(Number(input.value)); });
-    return { get: () => Number(input.value), set: (v) => { input.value = String(v); o.textContent = fmt(v); }, el: h('div', { class: 'row' }, h('span', { title: label }, label), input, o) };
+    return { input, get: () => Number(input.value), set: (v) => { input.value = String(v); o.textContent = fmt(v); }, el: h('div', { class: 'row' }, h('span', { title: label }, label), input, o) };
   }
+  // Sayi kutusu: type=number tarayici diline gore "3,4" gosteriyordu (durum satiri "3.40"); metin kutusu her zaman nokta yazar, virgulu de okur.
   function numIn(label, min, max, step, val) {
-    const input = h('input', { type: 'number', min, max, step, 'aria-label': label });
+    const input = h('input', { type: 'text', inputmode: 'decimal', 'aria-label': label });
     const set = (v) => { input.value = String(Math.round(v * 100) / 100); };
     set(val);
-    return { get: () => Number(input.value), set, el: h('label', { class: 'row' }, h('span', {}, label), input) };
+    const get = () => { const n = Number(input.value.trim().replace(',', '.')); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min; };
+    return { get, set, el: h('label', { class: 'row' }, h('span', {}, label), input) };
   }
   function select(label, opts, val, on) {
     const input = h('select', { 'aria-label': label }, ...opts.map((o) => h('option', { value: o }, o)));
@@ -341,24 +354,28 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
     input.addEventListener('change', () => on(input.value));
     return { get: () => input.value, set: (v) => { input.value = v; }, el: h('label', { class: 'row' }, h('span', {}, label), input) };
   }
+  // Renk kutusu + yaninda hex (siyaha yakin renkler kutudan ayirt edilmiyordu)
+  function colorIn(label, color, on) {
+    const c = h('input', { type: 'color', 'aria-label': `${label} color` }), x = h('span', { class: 'hex' });
+    const show = () => { x.textContent = c.value.toLowerCase(); };
+    c.value = color; show();
+    c.addEventListener('input', () => { show(); on(); });
+    return { c, x, set: (v) => { c.value = v; show(); } };
+  }
   function swatch(label, color, on) {
-    const c = h('input', { type: 'color', 'aria-label': `${label} color` });
-    c.value = color;
-    c.addEventListener('input', on);
-    return { get: () => c.value, set: (v) => { c.value = v; }, el: h('label', { class: 'row' }, h('span', {}, label), c) };
+    const { c, x, set } = colorIn(label, color, on);
+    return { get: () => c.value, set, el: h('label', { class: 'row' }, h('span', {}, label), x, c) };
   }
   function lineIn(label, color, alpha, on) {
-    const c = h('input', { type: 'color', 'aria-label': `${label} color` });
-    c.value = color;
-    c.addEventListener('input', on);
+    const { c, x, set } = colorIn(label, color, on);
     const a = h('input', { type: 'range', min: 0, max: 1, step: 0.05, 'aria-label': `${label} opacity` });
     a.value = String(alpha);
     const ao = h('output', {}, fmt(alpha));
     a.addEventListener('input', () => { ao.textContent = fmt(Number(a.value)); on(); });
     return {
-      get: () => c.value, set: (v) => { c.value = v; }, alpha: () => Number(a.value),
+      get: () => c.value, set, alpha: () => Number(a.value),
       setAlpha: (v) => { a.value = String(v); ao.textContent = fmt(v); },
-      el: h('div', { class: 'row' }, h('span', {}, label), a, ao, c),
+      el: h('div', { class: 'row ln' }, h('span', { title: label }, label), a, ao, x, c),
     };
   }
   function button(label, on) {
