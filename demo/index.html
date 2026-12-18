@@ -52,7 +52,7 @@
     </div>
     <script type="module">
       import { createEarth } from '../src/createEarth.js';
-      import { loadWeights, createRandomUsers } from './randomUsers.js';
+      let RU; // test kullanici ureteci: demo kodu, ayri parca (cekirdek boyut kapisina girmesin)
 
       // Varsayilan kadraj: TAM KURE (zoom 0.76, offset 0 0.98 cok yakin geldi, 0.88/0.84 denendi, 0.76 secildi). ?frame=full ayni sey (takma ad).
       // ?frame=hedef: eski kirpik kadraj (hedef 8, 1672x941 olcumu): disk merkezi (0.9306W, 1.2893H), yaricap 1.0627H.
@@ -86,6 +86,8 @@
       // (scripts/kadraj_fit.py) en kucuk kareler: lat -4, lon 52, tilt -8 (RMS ~28 px; geoScale 1'de ~86 px).
       cfg.center = { lat: num('lat') ?? -4, lon: num('lon') ?? 52 };
       cfg.tilt = num('tilt') ?? -8;
+      // Tasarim tur 1: harita dogrulugu icin kamera tepeden (egim 0); ?pitch=0.95 eski egik (ufuklu) gorunum.
+      cfg.pitchMax = num('pitch') ?? 0;
       // demo gercek kure (geoScale 1) kullanir; hedef (8) karsilastirmasi icin ?geo=0.6.
       cfg.geoScale = num('geo') ?? 1;
       // Gece ornek: referans 1'deki gibi sag kenarda cok hafif sicak kenar (isik azimutu sag; ?az= ile degisir).
@@ -94,9 +96,11 @@
       for (const k of ['stars', 'clouds', 'cities', 'bloom', 'haze', 'glints']) if (q.has(k)) layers[k] = q.get(k) !== '0';
       // Sehir adlari: kutuphane varsayilani kapali, demo da KAPALI (11-30 vitrin). ?names=1 acar.
       layers.cityNames = q.get('names') === '1';
-      // Karanlik veri haritasi (yakin zoomda; kiyi + ulke + il sinirlari): kutuphane ve demo varsayilani KAPALI. ?map=1 acar.
-      layers.dataMap = q.get('map') === '1';
+      // Karanlik veri haritasi (yakin zoomda; kiyi + ulke + il sinirlari): kutuphane varsayilani KAPALI, demoda ACIK. ?map=0 kapatir.
+      layers.dataMap = q.get('map') !== '0';
       cfg.layers = layers;
+      // Il icine inebilmek icin demo zoom tavani 4.5 yerine 10 (?zmax= ile degisir; 16'da kiyi dokusu bulaniklasir, sinir verisi ~1 km); kutuphane varsayilani [0.5, 4.5] kalir.
+      cfg.zoomRange = [0.5, num('zmax') ?? 10];
       // Otomatik donus: demo varsayilan ACIK (kutuphane varsayilani kapali). ?rotate=0 kapatir, ?spin=<derece/sn> hiz.
       cfg.autoRotate = { enabled: q.get('rotate') !== '0', speed: num('spin') ?? 4 };
       // Gece ornek: isik modu dugmeleri ve ?light kalkti; kutuphane varsayilani gece.
@@ -105,6 +109,10 @@
       if (q.has('quality')) cfg.quality = q.get('quality');
       // ?patch=0 yakin zoom NASA 500 m gece yamasini kapatir (once/sonra karsilastirma, olcum).
       if (q.get('patch') === '0') cfg.nightPatch = false;
+      // ?ms=<JSON>: geo.mapStyle (ayar kenar cubugu yazar). Bozuk JSON yok sayilir; gecersiz alan onerror'a duser, kure calisir.
+      if (q.has('ms')) try { cfg.geo = { mapStyle: JSON.parse(q.get('ms')) }; } catch (e) { console.error(e); }
+      // ?lang=tr: Turkce sehir/ulke adlari (public/geo/tr/)
+      if (q.get('lang') === 'tr') cfg.geo = { ...cfg.geo, baseUrl: '../geo/tr/' };
 
       let earth;
       try {
@@ -157,13 +165,14 @@
       window.__genPoints = (n) => gen?.points(n) ?? []; // olcum betigi icin
       const schedule = () => { if (!pending) pending = requestAnimationFrame(applyUsers); };
       ucount.addEventListener('input', () => { wantN = usersFor(Number(ucount.value)); uval.textContent = wantN.toLocaleString('en-US'); schedule(); });
-      reseed.addEventListener('click', () => { if (!cdf) return; seed = (seed * 1103515245 + 12345) >>> 0; gen = createRandomUsers(cdf, seed); schedule(); });
+      reseed.addEventListener('click', () => { if (!cdf) return; seed = (seed * 1103515245 + 12345) >>> 0; gen = RU.createRandomUsers(cdf, seed); schedule(); });
       reseed.disabled = true;
       ucount.disabled = true;
       applyUsers();
       // ?wurl= yalniz test icin: agirlik dokusu adresi (hata senaryosu)
-      window.__usersReady = loadWeights(q.get('wurl') ?? '../textures/earth-night-2k.jpg')
-        .then((c) => { cdf = c; gen = createRandomUsers(cdf, seed); ucount.disabled = reseed.disabled = false; applyUsers(); })
+      // Kara maskesi (gunduz dokusu): kiyida denize test noktasi dusmesin. ?land=0 eski davranis.
+      window.__usersReady = import('./randomUsers.js').then((m) => (RU = m).loadWeights(q.get('wurl') ?? '../textures/earth-night-2k.jpg', q.get('land') === '0' ? null : '../textures/earth-blue-marble.jpg'))
+        .then((c) => { cdf = c; gen = RU.createRandomUsers(cdf, seed); ucount.disabled = reseed.disabled = false; applyUsers(); })
         .catch((e) => {
           // Sessiz hata yok: duz dagitima dusulmez (okyanusa nokta konmaz); kaydirici kapali kalir, hata gorunur.
           uerr.textContent = 'Population weight texture failed to load; test users could not be generated.';
@@ -180,6 +189,9 @@
       // ?perf=1: telefonda kare suresi gostergesi (son 10 sn). ?perf yokken hicbir sey eklenmez (kutu, stil, dongu, modul).
       // Kod demo/perfBox.js (+ perfStats.js): lazy parca, cekirdek gzip'e girmez.
       if (q.get('perf') === '1') import('./perfBox.js').then((m) => m.mountPerfBox(earth)).catch((e) => console.error(e));
+      // Ayar kenar cubugu (sol ust "Settings"): demo/settingsPanel.js, lazy parca. ?clean=1 iken yuklenmez.
+      // Acilis ayari degisince panel yeni kureyi arkada kurar; hazir olunca bu geri cagri onu demoya baglar (sayfa yenilenmez).
+      if (q.get('clean') !== '1') import('./settingsPanel.js').then((m) => m.mountSettings(earth, q, cfg, (e) => { window.__earth = earth = e; applyUsers(); gsync(); })).catch((e) => console.error(e));
       earth.ready
         .then(() => {
           window.__earthInfo = { night: earth.nightVariant, maxTex: earth.renderer.capabilities.maxTextureSize };

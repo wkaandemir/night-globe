@@ -10,17 +10,19 @@ import { geoDisplayDir } from './overlayMath.js';
 import { liftScale } from './overlayMath.js';
 
 export const DOT_R = 1.004; // yuzeyin hemen ustu (isaretci 1.012)
+// Tam konum gecisi (src/precise.js): bu aralikta bu katman ve parlamalar soner (uFade), tam konum noktalari belirir.
+export const PRECISE_ZOOM = [2.3, 2.8]; // 2026-12-18: +0.8 (kullanici: harita daha gec gelsin; eski [1.5, 2.0])
 
 const vert = /* glsl */ `
   attribute float aSize;
-  uniform float uDots, dpr;
+  uniform float uDots, dpr, uFade;
   varying float vA, vB;
   void main() {
     vec4 wp = modelMatrix * vec4(position, 1.0);
     vec3 N = normalize(wp.xyz);
     vec3 V = cameraPosition - wp.xyz;
     float d = length(cameraPosition);
-    vA = clamp(uDots - float(gl_VertexID), 0.0, 1.0) * smoothstep(0.0, 0.2, dot(N, normalize(V)));
+    vA = clamp(uDots - float(gl_VertexID), 0.0, 1.0) * smoothstep(0.0, 0.2, dot(N, normalize(V))) * uFade;
     vB = clamp((aSize - 0.6) / 2.4, 0.0, 1.0);
     gl_PointSize = vA > 0.0 ? max(aSize * 2.2 * dpr * pow(projectionMatrix[1][1] / sqrt(max(d * d - 1.0, 1e-4)), 0.7), 2.0 * dpr) : 0.0;
     gl_Position = projectionMatrix * viewMatrix * wp;
@@ -102,14 +104,14 @@ export function createDotLayer(parent, ucfg, frame, dpr, shared) {
 // (buildUserMask peaks; az kullanicida tepe yok -> parlama yok). Yordamsal: cekirdek + 4 ana + 4 ince capraz isin.
 const glintVert = /* glsl */ `
   attribute float aG;
-  uniform float dpr, uVH; // uVH: kap yuksekligi (CSS px)
+  uniform float dpr, uVH, uFade; // uVH: kap yuksekligi (CSS px)
   varying float vA, vG;
   void main() {
     vec4 wp = modelMatrix * vec4(position, 1.0);
     vec3 N = normalize(wp.xyz);
     float f = dot(N, normalize(cameraPosition - wp.xyz));
     vG = aG;
-    vA = pow(aG, 1.2) * smoothstep(0.05, 0.3, f);
+    vA = pow(aG, 1.2) * smoothstep(0.05, 0.3, f) * uFade;
     float d = length(cameraPosition);
     float rpx = 0.5 * uVH * projectionMatrix[1][1] / sqrt(max(d * d - 1.0, 1e-4)); // kure ekran yaricapi (CSS px)
     gl_PointSize = vA > 0.0 ? (10.0 + 40.0 * pow(aG, 1.2)) * dpr * clamp(pow(rpx / 500.0, 0.5), 0.35, 1.8) : 0.0;

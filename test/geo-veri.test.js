@@ -68,3 +68,39 @@ describe('public/geo cikti butunlugu', () => {
     expect(sehirler(geo, ayar, 'tr').lang).toBe('tr');
   });
 });
+
+describe('AD_DUZELT (Natural Earth ad duzeltmeleri)', async () => {
+  const { sehirler } = await import('../scripts/veri-hazirla.mjs');
+  const ayar = { step: 0.01, minPop: 100000, tier: [3000000, 800000] };
+  const f = (NAME, NAME_TR, ADM0_A3, POP_MAX) => ({ properties: { NAME, NAME_TR, ADM0_A3, POP_MAX, LATITUDE: 0, LONGITUDE: 0 } });
+  const geo = { features: [f('Icel', 'Mersin', 'TUR', 616990), f('Sakarya', 'Adapazarı', 'TUR', 286787), f('Adapazarı', 'Adapazarı', 'TUR', 260109), f('Idlib', 'İdlip', 'SYR', 128840)] };
+  it('eski adlari duzeltir, cift noktayi atar', () => {
+    expect(sehirler(geo, ayar).n).toEqual(['Mersin', 'Adapazarı', 'Idlib']);
+    expect(sehirler(geo, ayar, 'tr').n).toEqual(['Mersin', 'Adapazarı', 'İdlib']);
+  });
+  it('anahtar ulkeye bagli: baska ulkedeki ayni ad degismez', () => {
+    expect(sehirler({ features: [f('Icel', '', 'XXX', 200000)] }, ayar).n).toEqual(['Icel']);
+  });
+});
+
+describe('sehirler ilMerkezi', async () => {
+  const { sehirler } = await import('../scripts/veri-hazirla.mjs');
+  const f = (NAME, POP_MAX, FEATURECLA) => ({ properties: { NAME, ADM0_A3: 'XXX', POP_MAX, FEATURECLA, LATITUDE: 0, LONGITUDE: 0 } });
+  const geo = { features: [f('Buyuk', 500000, 'Populated place'), f('Merkez', 30000, 'Admin-1 capital'), f('Kasaba', 30000, 'Populated place')] };
+  const ayar = { step: 0.01, minPop: 100000, tier: [3000000, 800000] };
+  it('kapali: yalniz nufus esigi', () => expect(sehirler(geo, ayar).n).toEqual(['Buyuk']));
+  it('acik: kucuk il merkezi de alinir, kademe 2', () => {
+    const s = sehirler(geo, { ...ayar, ilMerkezi: true });
+    expect(s.n).toEqual(['Buyuk', 'Merkez']);
+    expect(s.tc).toEqual([0, 0, 2]);
+  });
+});
+
+describe('adSec ulke adi (TUR bakis acisi)', async () => {
+  const { adSec } = await import('../scripts/veri-hazirla.mjs');
+  const p = { ADM0_A3: 'CYP', NAME: 'Cyprus', NAME_TR: 'Kıbrıs Cumhuriyeti' };
+  it('Turkcede resmi ad, Ingilizcede uluslararasi ad', () => {
+    expect(adSec(p, 'tr')).toBe('Güney Kıbrıs Rum Yönetimi');
+    expect(adSec(p, 'en')).toBe('Cyprus');
+  });
+});

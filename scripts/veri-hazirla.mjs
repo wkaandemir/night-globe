@@ -3,6 +3,11 @@
 // Varsayilan --lang en -> public/geo (NAME, Ingilizce); --lang tr -> public/geo/tr (NAME_TR, yoksa NAME). Ikisi de commit'li.
 // Ham GeoJSON repoya girmez: varsayilan <os.tmpdir>/night-globe-ne (yoksa indirilir). Surum sabit (NE_TAG).
 // Karanlik veri haritasi cizgileri (opt-in layers.dataMap): harita.bin, dil bagimsiz, yalniz --lang en kosusunda public/geo/ altina yazilir.
+// Vektor zemin (kara, buzul, sehir alani, gol ucgenleri): kara.bin, ayni kosuda public/geo/ altina (bkz. AYAR.alan, haritaAlan).
+// Tum veri Natural Earth (kamu mali); baska kaynak yok. harita.bin tur 3 (ilce) bos.
+// Tartismali sinirlar Turkiye bakis acisiyla (NE point-of-view, ne_10m_admin_0_countries_tur): ulke cokgenleri (ulke.json, ulke
+// izgarasi, yogunUlkeler alani) ve ulke kara siniri (harita.bin tur 1, bkz. povSinirlar). NE 5.1.2'de TUR icin yalniz ulke cokgeni
+// var (sinir cizgisi dosyasi yok); sinir cizgisi cokgen kenarlarindan turetilir.
 // Sehir dosyasi (.json): sutunlu {v, step, tc:[uzak, orta, yakin sayisi], n:[ad], la:[], lo:[]};
 // siralama = once kademe, sonra oncelik (nufus; baskent x3) azalan.
 import fs from 'node:fs';
@@ -14,23 +19,127 @@ import { fileURLToPath } from 'node:url';
 export const NE_TAG = 'v5.1.2';
 const BASE = `https://raw.githubusercontent.com/nvkelso/natural-earth-vector/${NE_TAG}/geojson`;
 
-// Kademe ayarlari (olcumle secildi, bkz. out/duzeltme/sinir-isim/PLAN.md).
+// Kademe ayarlari (olcumle secildi).
 export const AYAR = {
-  sehir: { kaynak: 'ne_10m_populated_places', step: 0.01, minPop: 100000, tier: [3000000, 800000] },
-  ulke: { kaynak: 'ne_50m_admin_0_countries', step: 0.01, grid: 0.5 }, // gece-ornek (11-28): Turkce ulke adi + ulke izgarasi
-  // Karanlik veri haritasi cizgileri (harita.bin): kiyi + ulke kara siniri + il/eyalet (admin-1). Hepsi 10m (il cizgileri ulke
-  // sinirinda ayni noktada biter).
+  sehir: { kaynak: 'ne_10m_populated_places', step: 0.01, minPop: 100000, tier: [3000000, 800000], ilMerkezi: true },
+  ulke: { kaynak: 'ne_10m_admin_0_countries_tur', step: 0.01, grid: 0.5 }, // ulke adi + ulke izgarasi (TUR bakis acisi; yalniz 10m var)
+  // Karanlik veri haritasi cizgileri (harita.bin): ulke kara siniri + il/eyalet (admin-1) + nehir + yol. Hepsi 10m.
   // tol: Douglas-Peucker toleransi (derece; 0.02 ~ 2.2 km, en yakin zoom 4.5'te < 1 px). Su gostergesi (boundary indicator) alinmaz.
   harita: {
     step: 0.01,
     katman: [
-      // tur 0 kiyi: bos (kiyi cizgisi istemcide gunduz dokusunun okyanus maskesinden cizilir; 10m kiyi tol 0.02 = +137 KB gzip olculdu)
+      // tur 0 kiyi: bos (kiyi cizgisi istemcide kara.bin kara/gol ucgenlerinin sinir kenarlarindan cikar; ek veri yok)
       { kaynak: null },
-      { kaynak: 'ne_10m_admin_0_boundary_lines_land', tol: 0.02 },
-      { kaynak: 'ne_10m_admin_1_states_provinces_lines', tol: 0.02, disla: ['Admin-1 boundary indicator'] },
+      // tur 1 ulke siniri: TUR cokgenlerinin kiyi olmayan kenarlari; kiyi = varsayilan NE cokgen setinde tek ulkeye ait kenar (ref).
+      { kaynak: 'ne_10m_admin_0_countries_tur', ref: 'ne_10m_admin_0_countries', tol: 0.02,
+        // Kibris: Ingiliz usleri (Akrotiri WSB, Dhekelia ESB, icindeki koy cepleriyle) ve BM ara bolgesi (CNM) ayri ulke gibi
+        // cizilince adanin ortasi dugum oluyordu; Kibris'a katilir. KKTC siniri (CYN ile komsu kenarlar) kalir.
+        birlestir: { WSB: 'CYP', ESB: 'CYP', CNM: 'CYP' } },
+      // seyrek (km): ortalama birim boyu (ulke alani / ic sinir uzunlugu) bundan kucuk ulkelerin ic sinirlari alinmaz. NE bazi
+      // ulkelerde il yerine belediye verir (K. Makedonya ~8 km, Slovenya ~5, Letonya ~10, BK ~21): yakinda karmasa yaratir.
+      // Turkiye ~48 km, Italya ~24, Fransa ~39 kalir. Bkz. yogunUlkeler.
+      // atla: ic sinirlari hic alinmayan ulkeler. CYP: yalniz guneyde il cizgisi var (kuzeyde yok), ada bu olcekte kucuk.
+      // 'Unrecognized Admin-1 boundary' (ulkesiz; 4'u Kibris, 2'si Bati Sahra) alinmaz.
+      { kaynak: 'ne_10m_admin_1_states_provinces_lines', tol: 0.02, disla: ['Admin-1 boundary indicator', 'Unrecognized Admin-1 boundary'], seyrek: 23, atla: ['CYP'] },
+      // tur 3 ilce: bos (ilce cizgileri bu olcekte karmasa yaratiyor; tur yeri korunur, dosya bicimi ayni).
+      { kaynak: null },
+      // tur 4 ana nehir (scalerank <= 6), 5 otoyol (expressway 1), 6 ana yol (Major/Secondary Highway,
+      // expressway 0), 7 ikincil nehir (scalerank > 6). Gol orta cizgisi, Road, Ferry, Unknown, Track alinmaz.
+      { kaynak: 'ne_10m_rivers_lake_centerlines', tol: 0.02, filtre: (p) => p.featurecla === 'River' && p.scalerank <= 6 },
+      { kaynak: 'ne_10m_roads', tol: 0.02, filtre: (p) => p.expressway === 1 },
+      { kaynak: 'ne_10m_roads', tol: 0.03, filtre: (p) => p.expressway !== 1 && ['Major Highway', 'Secondary Highway'].includes(p.type) },
+      { kaynak: 'ne_10m_rivers_lake_centerlines', tol: 0.02, filtre: (p) => p.featurecla === 'River' && !(p.scalerank <= 6) },
+    ],
+  },
+  // Vektor zemin (kara.bin, tasarim tur 4): dolgu turleri cizim sirasiyla 0 kara, 1 buzul, 2 sehir alani, 3 buyuk gol
+  // (scalerank <= 5), 4 kucuk gol. Kiyi cizgisi istemcide kara/gol ucgenlerinin sinir kenarlarindan cikar (ek veri yok). Olcum (gzip): kara ~286 KB, buzul ~70, sehir ~95, gol ~85.
+  alan: {
+    step: 0.01,
+    katman: [
+      { kaynak: ['ne_10m_land', 'ne_10m_minor_islands'], tol: 0.02 },
+      { kaynak: ['ne_10m_glaciated_areas'], tol: 0.03, minAlan: 0.02 },
+      { kaynak: ['ne_10m_urban_areas'], tol: 0.015, minAlan: 0.004 },
+      { kaynak: ['ne_10m_lakes'], tol: 0.02, minAlan: 0.002, filtre: (p) => p.scalerank <= 5 },
+      { kaynak: ['ne_10m_lakes'], tol: 0.02, minAlan: 0.002, filtre: (p) => !(p.scalerank <= 5) },
     ],
   },
 };
+
+/**
+ * Ic siniri cok sik ulkeler: ortalama birim boyu ~ ulke alani (km^2) / ic sinir uzunlugu (km) < minKm olan ADM0_A3 kumesi.
+ * lines: NE admin-1 sinir cizgileri (ADM0_A3), ulkeler: NE admin-0 cokgenleri (ADM0_A3). Alan: kure uzerinde halka alani (R 6371 km).
+ */
+export function yogunUlkeler(lines, ulkeler, minKm) {
+  const R = Math.PI / 180, alan = new Map(), uz = new Map();
+  for (const f of ulkeler.features) {
+    const g = f.geometry;
+    if (!g) continue;
+    let a = 0;
+    for (const P of g.type === 'Polygon' ? [g.coordinates] : g.coordinates) {
+      const r = P[0];
+      for (let i = 0; i < r.length - 1; i++) a += (r[i + 1][0] - r[i][0]) * R * (2 + Math.sin(r[i][1] * R) + Math.sin(r[i + 1][1] * R));
+    }
+    const k = f.properties.ADM0_A3;
+    alan.set(k, (alan.get(k) || 0) + Math.abs(a) * 6371 * 6371 / 2);
+  }
+  for (const f of lines.features) {
+    const g = f.geometry, k = f.properties?.ADM0_A3;
+    if (!g || !k || f.properties.FEATURECLA === 'Admin-1 boundary indicator') continue;
+    let s = 0;
+    for (const l of g.type === 'LineString' ? [g.coordinates] : g.coordinates) {
+      for (let i = 1; i < l.length; i++) s += Math.hypot((l[i][0] - l[i - 1][0]) * Math.cos(l[i][1] * R), l[i][1] - l[i - 1][1]) * 111.2;
+    }
+    uz.set(k, (uz.get(k) || 0) + s);
+  }
+  return new Set([...uz].filter(([k, s]) => alan.has(k) && alan.get(k) / s < minKm).map(([k]) => k));
+}
+
+/**
+ * Bakis acisi (POV) ulke cokgenlerinden ulke kara siniri: pov cokgenlerinin kiyi olmayan her kenari, bir kez. Kiyi = ref (varsayilan
+ * NE ulke cokgenleri, kara tumuyle bolunmus) icinde yalniz bir kez gecen kenar. Iki ulkenin paylastigi kenar ve pov'un sahipsiz
+ * biraktigi tartismali cebin kenari sinir olur (ref'te hic olmayan kenar da: pov'un yeni cizgisi). pov'da birlesen bolgenin eski ic
+ * siniri pov'da yoktur. NE 10m'de komsu cokgenler ayni koseleri paylasir (varsayilan cokgenlerden turetilen sinir
+ * ne_10m_admin_0_boundary_lines_land ile ayni cikar: 233 009 / 235 198 km).
+ * Kenar anahtari 1e-6 derecede yuvarlanir. Donus: LineString FeatureCollection (halka boyunca ardisik kenarlar tek parca).
+ * birlestir {ADM0_A3: grup}: ayni gruptaki birimlerin aralarindaki kenar cizilmez (or. Kibris'taki Ingiliz usleri ve BM ara bolgesi
+ * Kibris'a katilir). pov'da olmayan ama ref'te olan birim (ara bolge) de bu tabloyla gruba girer; yoksa sahipsiz cep sayilir.
+ */
+export function povSinirlar(pov, ref, birlestir = {}) {
+  const r = (p) => `${Math.round(p[0] * 1e6)},${Math.round(p[1] * 1e6)}`;
+  const ek = (a, b) => { const ka = r(a), kb = r(b); return ka < kb ? `${ka};${kb}` : `${kb};${ka}`; };
+  const halkalar = (g) => (!g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []).flat();
+  const say = new Map();
+  for (const f of ref.features) for (const h of halkalar(f.geometry)) for (let i = 1; i < h.length; i++) {
+    const k = ek(h[i - 1], h[i]);
+    say.set(k, (say.get(k) || 0) + 1);
+  }
+  // ic kenar: ayni gruptan iki birimin paylastigi kenar (grup yalniz birlestir'deki birimlere verilir)
+  const grp = (p) => birlestir[p?.ADM0_A3] ?? p?.ADM0_A3 ?? null;
+  const sahip = new Map(), kez = new Map(), povKod = new Set(pov.features.map((f) => f.properties?.ADM0_A3));
+  const ekSay = (f) => { for (const h of halkalar(f.geometry)) for (let i = 1; i < h.length; i++) {
+    const k = ek(h[i - 1], h[i]);
+    if (!sahip.has(k)) sahip.set(k, new Set());
+    sahip.get(k).add(grp(f.properties));
+    kez.set(k, (kez.get(k) || 0) + 1);
+  } };
+  if (Object.keys(birlestir).length) {
+    for (const f of pov.features) ekSay(f);
+    for (const f of ref.features) if (f.properties?.ADM0_A3 in birlestir && !povKod.has(f.properties.ADM0_A3)) ekSay(f);
+  }
+  const ic = (k) => { const s = sahip.get(k); return !!s && s.size === 1 && !s.has(null) && kez.get(k) >= 2; };
+  const yazildi = new Set(), out = [];
+  for (const f of pov.features) for (const h of halkalar(f.geometry)) {
+    let run = null;
+    for (let i = 1; i < h.length; i++) {
+      const k = ek(h[i - 1], h[i]);
+      if (say.get(k) === 1 || yazildi.has(k) || ic(k)) { run = null; continue; }
+      yazildi.add(k);
+      if (!run) { run = [h[i - 1]]; out.push(run); }
+      run.push(h[i]);
+    }
+  }
+  return { type: 'FeatureCollection', features: out.map((c) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } })) };
+}
 
 export async function indir(hamDir, adlar) {
   fs.mkdirSync(hamDir, { recursive: true });
@@ -43,18 +152,46 @@ export async function indir(hamDir, adlar) {
   }
 }
 
-/** Ad secimi: en = NAME; tr = NAME_TR (yoksa NAME). */
-export const adSec = (p, lang) => (lang === 'tr' ? (p.NAME_TR || '').trim() || p.NAME : p.NAME);
+/**
+ * Natural Earth ad duzeltmeleri (sehir ve ulke adlari), anahtar `ADM0_A3:NAME`. Eski ya da resmi olmayan adlar (Icel -> Mersin, 2002;
+ * Afyon -> Afyonkarahisar, 2004; Elâzığ -> Elazığ, 2018) ve yerlesik Turkce yazimlar. null = kaydi at (cift nokta).
+ */
+export const AD_DUZELT = {
+  'TUR:Icel': { en: 'Mersin' },
+  'CYP:Lemosos': { en: 'Limassol' },
+  'CYP:Larnaka': { en: 'Larnaca' },
+  'LBN:Ṭarābulus': { en: 'Tripoli' }, // Arapca harf cevirisi; NAME_EN ile ayni
+  'SDN:Ad Damazīn': { en: 'Ad-Damazin' },
+  'YEM:Zabīd': { en: 'Zabid' },
+  'TUR:Corum': { en: 'Çorum' },
+  'TUR:Afyon': { en: 'Afyonkarahisar', tr: 'Afyonkarahisar' },
+  'TUR:Elâzığ': { en: 'Elazığ', tr: 'Elazığ' },
+  'TUR:Sakarya': { en: 'Adapazarı', tr: 'Adapazarı' }, // il merkezi kaydi; ayni yerdeki ikinci nokta atilir
+  'TUR:Adapazarı': null,
+  'SYR:Al Hasakah': { tr: 'Haseke' },
+  'CYP:Cyprus': { tr: 'Güney Kıbrıs Rum Yönetimi' }, // ulke adi (ulke.json): Turkiye'nin resmi kullanimi (TUR bakis acisi)
+  'SYR:Idlib': { tr: 'İdlib' },
+};
+
+/** Ad secimi: en = NAME; tr = NAME_TR (yoksa NAME); AD_DUZELT once gelir. null = kaydi at. */
+export const adSec = (p, lang) => {
+  const d = AD_DUZELT[`${p.ADM0_A3}:${p.NAME}`];
+  if (d === null) return null;
+  if (d?.[lang]) return d[lang];
+  return lang === 'tr' ? (p.NAME_TR || '').trim() || p.NAME : p.NAME;
+};
 
 /** Sehirleri kademeye ayirir; sirali sutunlu nesne dondurur. */
-export function sehirler(geo, { step, minPop, tier }, lang = 'en') {
+export function sehirler(geo, { step, minPop, tier, ilMerkezi = false }, lang = 'en') {
   const S = 1 / step;
   const L = geo.features
     .map((f) => {
-      const p = f.properties, pop = p.POP_MAX || 0, cap = p.ADM0CAP === 1;
-      return { ad: adSec(p, lang), la: Math.round(p.LATITUDE * S), lo: Math.round(p.LONGITUDE * S), pop, cap, skor: pop * (cap ? 3 : 1) };
+      const p = f.properties, pop = p.POP_MAX || 0, cap = p.ADM0CAP === 1, il = p.FEATURECLA === 'Admin-1 capital';
+      return { ad: adSec(p, lang), la: Math.round(p.LATITUDE * S), lo: Math.round(p.LONGITUDE * S), pop, cap, il, skor: pop * (cap ? 3 : 1) };
     })
-    .filter((s) => s.ad && (s.pop >= minPop || s.cap));
+    // il (admin-1) merkezi nufustan bagimsiz alinir: Girne, Gazimagusa, Canakkale, Mardin gibi < minPop merkezler eksik kaliyordu
+    // ve oradaki kullanici noktasi en yakin buyuk sehrin adini aliyordu. Kademe yine nufustan (kucuk merkez kademe 2: yalniz yakinda).
+    .filter((s) => s.ad && (s.pop >= minPop || s.cap || (ilMerkezi && s.il)));
   const t = (s) => (s.skor >= tier[0] ? 0 : s.skor >= tier[1] ? 1 : 2);
   L.sort((a, b) => t(a) - t(b) || b.skor - a.skor || (a.ad < b.ad ? -1 : 1));
   const tc = [0, 0, 0];
@@ -63,7 +200,7 @@ export function sehirler(geo, { step, minPop, tier }, lang = 'en') {
 }
 
 /**
- * Gece-ornek (11-28): ulkeler. Ad = NAME_TR (yoksa NAME), etiket noktasi LABEL_Y/LABEL_X, oncelik MIN_LABEL (kucuk = buyuk ulke).
+ * Ulkeler. Ad = NAME_TR (yoksa NAME), etiket noktasi LABEL_Y/LABEL_X, oncelik MIN_LABEL (kucuk = buyuk ulke).
  * Izgara: grid derecelik esdikdortgen (satir 0 = kuzey 90), hucre merkezi cokgen icindeyse ulke no + 1 (cift-tek kurali, satir taramasi).
  * Hucresi kalmayan kucuk ulke (nufus >= 1 milyon) etiket noktasinin bos hucresine yazilir. RLE: [deger, uzunluk, ...] satir satir birlesik.
  */
@@ -171,11 +308,11 @@ const vint = (out, v) => uint(out, v < 0 ? -2 * v - 1 : 2 * v); // zigzag
  * uvarint k (>= 2), k x (zigzag varint dlon, dlat). varint = LEB128 (7 bit, dusuk once), S biriminde; fark akistaki bir onceki
  * noktaya gore (ilk nokta 0,0'a). Parcalar uc uca zincirlenir, Douglas-Peucker (tol derece), kuantize; ardisik ayni nokta atilir,
  * 2 noktadan kisa cizgi ve kapsama kutusu minSpan dereceden kucuk cizgi (kiyi: minik adacik) yazilmaz.
- * disla: FEATURECLA degeri bu listede olan oge alinmaz.
+ * disla: FEATURECLA degeri bu listede olan oge alinmaz. filtre(properties): false donen oge alinmaz.
  */
 export function haritaCizgi(katmanlar, { step }) {
-  const parcala = (g, disla = []) => g.features.flatMap((f) => {
-    if (!f.geometry || disla.includes(f.properties?.FEATURECLA)) return [];
+  const parcala = (g, disla = [], filtre = null) => g.features.flatMap((f) => {
+    if (!f.geometry || disla.includes(f.properties?.FEATURECLA) || (filtre && !filtre(f.properties || {}))) return [];
     return f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [];
   });
   const S = Math.round(1 / step);
@@ -184,7 +321,7 @@ export function haritaCizgi(katmanlar, { step }) {
     for (const [x, y] of l) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     return Math.max(x1 - x0, y1 - y0);
   };
-  const L = katmanlar.map(({ geo, tol, disla, minSpan = 0 }) => zincirle(parcala(geo, disla))
+  const L = katmanlar.map(({ geo, tol, disla, filtre, minSpan = 0 }) => zincirle(parcala(geo, disla, filtre))
     .filter((l) => !(minSpan > 0) || span(l) >= minSpan)
     .map((l) => {
       const q = sadelestir(l, tol).map(([x, y]) => [Math.round(x * S), Math.round(y * S)]);
@@ -202,10 +339,144 @@ export function haritaCizgi(katmanlar, { step }) {
   return { buf: Buffer.from(out), n: L.map((t) => t.length), np };
 }
 
+/**
+ * Kara testi: cokgen katmanlarindan (lon, lat) -> karada mi (cift-tek kurali, tum halkalar). Halkalar haritaAlan ile ayni sadelestirme
+ * ve kuantizasyondan gecer (cizgiler gorunen kiyiya gore kirpilir). Hiz: 0.1 derecelik enlem bantlarina dagitilmis kenarlar.
+ */
+export function karaTesti(geos, { tol, step }) {
+  const S = Math.round(1 / step), B = 10, bands = new Map();
+  for (const geo of geos) for (const f of geo.features) {
+    const g = f.geometry;
+    const P = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+    for (const poly of P) for (const r0 of poly) {
+      const r = sadelestir(r0, tol).map(([x, y]) => [Math.round(x * S) / S, Math.round(y * S) / S]);
+      for (let i = 1; i < r.length; i++) {
+        const [x1, y1] = r[i - 1], [x2, y2] = r[i];
+        if (y1 === y2) continue;
+        const e = [x1, y1, x2, y2];
+        for (let b = Math.floor(Math.min(y1, y2) * B); b <= Math.floor(Math.max(y1, y2) * B); b++) {
+          (bands.get(b) || bands.set(b, []).get(b)).push(e);
+        }
+      }
+    }
+  }
+  return (x, y) => {
+    let inside = false;
+    for (const [x1, y1, x2, y2] of bands.get(Math.floor(y * B)) || []) {
+      if ((y1 > y) !== (y2 > y) && x < x1 + ((y - y1) / (y2 - y1)) * (x2 - x1)) inside = !inside;
+    }
+    return inside;
+  };
+}
+
+/** Halka alani (duzlem, derece^2; isaretli). */
+const halkaAlan = (r) => {
+  let a = 0;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[i][0]) * (r[j][1] + r[i][1]);
+  return a / 2;
+};
+
+/**
+ * Ucgen agi kenar bolme: maxEdge dereceden (boylam cos(enlem) ile olceklenir) uzun HER kenar ortasindan bolunur. Olcut kenara bagli
+ * (iki komsu ucgen ayni kenari ayni orta noktayla boler): T-kavsak ve kure uzerinde catlak olmaz. Kure kabuguna oturan ucgenler kirisle
+ * yuzeyin altina cokmez (2 derecede sarkma 1.5e-4 R). V: [[x, y]] (yerinde buyur), T: [a, b, c, ...] -> yeni T.
+ */
+export function kenarBol(V, T, maxEdge) {
+  const uzun = (a, b) => {
+    const [x1, y1] = V[a], [x2, y2] = V[b];
+    return Math.max(Math.abs(x2 - x1) * Math.cos(((y1 + y2) / 2) * Math.PI / 180), Math.abs(y2 - y1)) > maxEdge;
+  };
+  const orta = new Map();
+  const mid = (a, b) => {
+    const k = a < b ? `${a},${b}` : `${b},${a}`;
+    let m = orta.get(k);
+    if (m === undefined) { m = V.length; V.push([(V[a][0] + V[b][0]) / 2, (V[a][1] + V[b][1]) / 2]); orta.set(k, m); }
+    return m;
+  };
+  for (let tur = 0; tur < 24; tur++) {
+    const N = [];
+    let bol = false;
+    for (let i = 0; i < T.length; i += 3) {
+      const a = T[i], b = T[i + 1], c = T[i + 2];
+      const ab = uzun(a, b), bc = uzun(b, c), ca = uzun(c, a);
+      if (!ab && !bc && !ca) { N.push(a, b, c); continue; }
+      bol = true;
+      if (ab && bc && ca) {
+        const x = mid(a, b), y = mid(b, c), z = mid(c, a);
+        N.push(a, x, z, x, b, y, z, y, c, x, y, z);
+      } else if (ab && bc) { const x = mid(a, b), y = mid(b, c); N.push(a, x, c, x, y, c, x, b, y); }
+      else if (bc && ca) { const y = mid(b, c), z = mid(c, a); N.push(b, y, a, y, z, a, y, c, z); }
+      else if (ca && ab) { const z = mid(c, a), x = mid(a, b); N.push(c, z, b, z, x, b, z, a, x); }
+      else if (ab) { const x = mid(a, b); N.push(a, x, c, x, b, c); }
+      else if (bc) { const y = mid(b, c); N.push(b, y, a, y, c, a); }
+      else { const z = mid(c, a); N.push(c, z, b, z, a, b); }
+    }
+    T = N;
+    if (!bol) break;
+  }
+  return T;
+}
+
+/**
+ * Alan katmanlari -> kara.bin (NGP1): sirayla cizilen dolgu turleri (0 kara, 1 buzul, 2 sehir alani, 3 gol). katmanlar:
+ * [{geos: [geo], tol, minAlan?, filtre?(properties)}]. Her cokgen halkasi Douglas-Peucker (tol), S biriminde kuantize, minAlan (derece^2) alti halka atilir;
+ * earcut (three ShapeUtils; yalniz bu betikte, istemci paketine girmez). Kenar bolme varsayilan istemcide (maxEdge 0; dosyada bolmek
+ * gzip'i ~%60 buyutur). Bicim: 'NGP1', uvarint S, uvarint K, K x (uvarint nv, uvarint nt), sonra turlerin tum koseleri (zigzag
+ * varint dlon, dlat; akista bir oncekine gore, ilki 0,0'a), sonra turlerin ucgen indisleri (tur ici yerel, zigzag varint, bir
+ * onceki indise gore).
+ */
+export async function haritaAlan(katmanlar, { step, maxEdge = 0 }) {
+  const { ShapeUtils, Vector2 } = await import('three');
+  const S = Math.round(1 / step);
+  const turler = katmanlar.map(({ geos, tol, minAlan = 0, filtre = null }) => {
+    const V = [], T = [], vk = new Map();
+    const vid = (p) => {
+      const k = `${p[0]},${p[1]}`;
+      let i = vk.get(k);
+      if (i === undefined) { i = V.length; V.push([p[0] / S, p[1] / S]); vk.set(k, i); }
+      return i;
+    };
+    const halka = (r) => {
+      const q = sadelestir(r, tol).map(([x, y]) => [Math.round(x * S), Math.round(y * S)])
+        .filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
+      if (q.length > 1 && q[0][0] === q[q.length - 1][0] && q[0][1] === q[q.length - 1][1]) q.pop();
+      return q.length >= 3 && Math.abs(halkaAlan(q)) / (S * S) >= minAlan ? q : null;
+    };
+    for (const geo of geos) for (const f of geo.features) {
+      if (filtre && !filtre(f.properties || {})) continue;
+      const g = f.geometry;
+      const P = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+      for (const poly of P) {
+        const dis = halka(poly[0]);
+        if (!dis) continue;
+        const del = poly.slice(1).map(halka).filter(Boolean);
+        const v2 = (r) => r.map(([x, y]) => new Vector2(x, y));
+        const tum = [dis, ...del].flat();
+        for (const [a, b, c] of ShapeUtils.triangulateShape(v2(dis), del.map(v2))) {
+          const ia = vid(tum[a]), ib = vid(tum[b]), ic = vid(tum[c]);
+          if (ia !== ib && ib !== ic && ic !== ia) T.push(ia, ib, ic);
+        }
+      }
+    }
+    const Tb = maxEdge > 0 ? kenarBol(V, T, maxEdge) : T;
+    // koseler halka sirasinda kalir (kose farklari kucuk); ilk kullanim sirasina dizmek olculdu: kara +%24 gzip
+    return { V: V.map(([x, y]) => [Math.round(x * S), Math.round(y * S)]), T: Tb };
+  });
+  const out = [78, 71, 80, 49]; // 'NGP1'
+  uint(out, S); uint(out, turler.length);
+  for (const t of turler) { uint(out, t.V.length); uint(out, t.T.length / 3); }
+  let px = 0, py = 0;
+  for (const t of turler) for (const [x, y] of t.V) { vint(out, x - px); vint(out, y - py); px = x; py = y; }
+  for (const t of turler) { let p = 0; for (const i of t.T) { vint(out, i - p); p = i; } }
+  return { buf: Buffer.from(out), nv: turler.map((t) => t.V.length), nt: turler.map((t) => t.T.length / 3) };
+}
+
 const gz = (b) => zlib.gzipSync(b, { level: 9 }).length;
 
 export async function calistir({ ham, cikti, lang = 'en' }) {
-  await indir(ham, [AYAR.sehir.kaynak, AYAR.ulke.kaynak, ...(lang === 'en' ? AYAR.harita.katman.map((k) => k.kaynak).filter(Boolean) : [])]);
+  const neKat = [...new Set([...AYAR.harita.katman.flatMap((k) => [k.kaynak, k.ref]).filter(Boolean),
+    ...AYAR.alan.katman.flatMap((k) => k.kaynak)])];
+  await indir(ham, [AYAR.sehir.kaynak, AYAR.ulke.kaynak, ...(lang === 'en' ? neKat : [])]);
   fs.mkdirSync(cikti, { recursive: true });
   const rapor = [];
   const yaz = (ad, buf, ek) => {
@@ -220,8 +491,19 @@ export async function calistir({ ham, cikti, lang = 'en' }) {
   yaz('ulke.json', Buffer.from(JSON.stringify(k)), { ulke: k.n.length, rle: k.rle.length / 2 });
   if (lang === 'en') { // harita.bin dil bagimsiz: yalniz kok geo/ klasorune
     const h = AYAR.harita, rd = (n) => JSON.parse(fs.readFileSync(path.join(ham, `${n}.geojson`), 'utf8'));
-    const r = haritaCizgi(h.katman.map((k) => ({ ...k, geo: k.kaynak ? rd(k.kaynak) : { features: [] } })), h);
-    yaz('harita.bin', r.buf, { kiyi: r.n[0], ulke: r.n[1], il: r.n[2], nokta: r.np });
+    const geoOf = (k) => (!k.kaynak ? { features: [] } : k.ref ? povSinirlar(rd(k.kaynak), rd(k.ref), k.birlestir) : rd(k.kaynak));
+    const ulkeGeo = rd(AYAR.ulke.kaynak);
+    const r = haritaCizgi(h.katman.map((k) => {
+      const geo = geoOf(k);
+      if (!k.seyrek) return { ...k, geo };
+      const yogun = new Set([...yogunUlkeler(geo, ulkeGeo, k.seyrek), ...(k.atla || [])]);
+      console.log(`  il cizgisi alinmayan ulkeler (birim < ${k.seyrek} km): ${[...yogun].sort().join(' ')}`);
+      return { ...k, geo, filtre: (p) => !yogun.has(p.ADM0_A3) };
+    }), h);
+    yaz('harita.bin', r.buf, { kiyi: r.n[0], ulke: r.n[1], il: r.n[2], ilce: r.n[3], nehir: `${r.n[4]}/${r.n[7]}`, yol: `${r.n[5]}/${r.n[6]}`, nokta: r.np });
+    const A = AYAR.alan;
+    const ka = await haritaAlan(A.katman.map((k) => ({ ...k, geos: k.kaynak.map(rd) })), A);
+    yaz('kara.bin', ka.buf, { kose: ka.nv.join('/'), ucgen: ka.nt.join('/') });
   }
   return rapor;
 }

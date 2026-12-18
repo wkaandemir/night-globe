@@ -209,19 +209,19 @@ describe('createGeoLayer: etiket rengi (tek gece gorunumu)', () => {
     t.layer.update();
     return { t, lu };
   };
-  it('krem metin + siyah golge; eski lightUniform verilse de degismez (yok sayilir)', async () => {
+  it('soguk gri metin + deniz renginde hale; eski lightUniform verilse de degismez (yok sayilir)', async () => {
     for (const v of [0, 0.5, 1]) {
       const { t } = await open(v);
       // tam eslesme: gece icin ucuncu golge katmani (dk >= 0 mutanti) ya da baska degisiklik yakalanir
       expect(labelCss(t)).toBe('position:absolute;inset:0;pointer-events:none;overflow:hidden;'
-        + '--eg-c:#fff4e0;--eg-d:rgba(255,236,205,0.9);--eg-s:0 0 3px #000,0 0 6px #000,0 0 10px rgba(0,0,0,.9);--eg-sc:0 0 5px rgba(0,0,0,1),0 0 2px rgba(0,0,0,1)');
+        + '--eg-c:#c8d0dc;--eg-d:#838ea1;--eg-s:0 0 2px #07090e,0 0 4px rgba(7,9,14,.85);--eg-sc:0 0 2px #07090e,0 0 4px rgba(7,9,14,.85)');
       t.layer.dispose();
     }
   });
   it('lightUniform verilmez: gece stili, hata yok', async () => {
     const t = mkLayer({ want: { cityNames: true } });
     await settle(); t.layer.update();
-    expect(labelCss(t)).toContain('--eg-c:#fff4e0');
+    expect(labelCss(t)).toContain('--eg-c:#c8d0dc');
     expect(t.errors).toEqual([]);
     t.layer.dispose();
   });

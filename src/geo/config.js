@@ -15,7 +15,8 @@ export function resolveGeo(raw, defaultBase = GEO_DEFAULTS.baseUrl) {
   if (!Number.isInteger(m) || m < 0 || m > 200) throw new RangeError(`geo.maxLabels 0..200 tamsayi olmali: ${m}`);
   const u = g.dataMapUrl ?? `${defaultBase}harita.bin`;
   if (typeof u !== 'string') throw new TypeError(`geo.dataMapUrl dize olmali: ${u}`);
-  return { baseUrl: b === '' || b.endsWith('/') ? b : `${b}/`, maxLabels: m, dataMapUrl: u };
+  // mapStyle: oldugu gibi gecer, veri haritasi parcasinda dogrulanir (resolveMapStyle; cekirdek kucuk kalir)
+  return { baseUrl: b === '' || b.endsWith('/') ? b : `${b}/`, maxLabels: m, dataMapUrl: u, mapStyle: g.mapStyle };
 }
 
 /** Doku klasoru (assetBase) yanindaki geo/ klasoru: '../textures/' -> '../geo/', 'textures/' -> 'geo/'. */

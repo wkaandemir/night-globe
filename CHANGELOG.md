@@ -1,0 +1,32 @@
+# Changelog
+
+Unreleased changes on top of the last commit. The project is not published to npm; there are no version tags yet.
+
+## Unreleased
+
+### Added
+- Cyprus on the dark map: no more tangle of lines. The UK bases (Akrotiri, Dhekelia) and the UN buffer zone are merged into Cyprus, so only the Northern Cyprus border remains; the one-sided province lines of the south and the unrecognized admin-1 lines are dropped (`birlestir`, `atla` in `scripts/veri-hazirla.mjs`).
+- City names: every province/state (admin-1) capital is now in the city list regardless of population (3115 -> 4169 cities; Girne, Gazimağusa, Çanakkale, Mardin and others were missing, so users there got the name of the nearest big city). Small capitals stay in the lowest tier and only show when zoomed in.
+- City names: outdated Natural Earth names fixed (Icel -> Mersin, Afyon -> Afyonkarahisar, Elâzığ -> Elazığ, Corum -> Çorum, Lemosos -> Limassol, Larnaka -> Larnaca, Ṭarābulus -> Tripoli; Turkish Haseke, İdlib, and Güney Kıbrıs Rum Yönetimi for the Republic of Cyprus, the official Turkish usage); the duplicate Sakarya/Adapazarı point removed (`AD_DUZELT` in `scripts/veri-hazirla.mjs`).
+- `setGeo({ mapStyle })`: change the dark map and single-light style live, without reloading data; invalid styles go to `onerror` and the current style stays.
+- Demo settings sidebar (`demo/settingsPanel.js`, lazy chunk) with foldable sections: live controls and live `geo.mapStyle` editor; startup options rebuild the globe in the background and swap it in at the same view (no page reload); label language English/Turkish (`?lang=tr`); settings kept in the URL (`?ms=<JSON>`); copyable `createEarth` config and link.
+- Dark data map ground: `kara.bin` (land, glaciers, urban areas, lakes as triangles); the coastline is computed from it in the browser.
+- More line kinds in `harita.bin`: major and minor rivers, motorways, main roads.
+- Exact per-user lights when zoomed in (zoom 2.3 to 2.8): every user becomes one light point (`src/precise.js`, lazy chunk). `getUserStats().precise` reports its state.
+- `geo.mapStyle` option: map colors, line strength, the zoom where the map appears, and the exact-light colors.
+- `pitchMax` option (maximum camera tilt when zoomed in).
+- Tone-mapping compensation (`src/aces.js`) so dark map colors show as written.
+
+### Changed
+- Map palette is neutral near-black; border lines are fainter.
+- The map appears later: crossfade at zoom 2.4 to 2.8 (was 2.8 to 3.4).
+- Country polygons and borders follow Natural Earth's Turkey point of view (`ne_10m_admin_0_countries_tur`, 10m instead of 50m for `ulke.json`). Some English country names change with it (for example "United States").
+- Province/state borders are dropped in countries whose units are too small to read at this scale (`seyrek` in `scripts/veri-hazirla.mjs`).
+- The near-zoom night patch no longer downloads tiles while the exact-light mode hides it.
+
+### Removed
+- District borders (they cluttered the map). All map data is now Natural Earth only.
+
+### Fixed
+- User lights no longer disappear when the exact-light layer fails to load or gets an invalid color.
+- The exact-light layer reuses its GPU buffer instead of allocating a new one on every `setUsers`.

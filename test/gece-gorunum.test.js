@@ -10,7 +10,7 @@ import { buildUserMask } from '../src/users.js';
 import { NAME_LOD, nameLod } from '../src/geo/lod.js';
 import { userCountryCands, parseCountries } from '../src/geo/labels.js';
 import { ulkeler } from '../scripts/veri-hazirla.mjs';
-import { createRandomUsers, mulberry32 } from '../demo/randomUsers.js';
+import { createRandomUsers, mulberry32, landMask } from '../demo/randomUsers.js';
 import { degerlendirGece } from './tur4-olcum.js';
 
 // Probe 2g kadraji olcumu (SwiftShader, iki kosuda ayni; ngCloudA 0.40): degerlendirGece bantlarinin ortasi.
@@ -110,14 +110,26 @@ describe('demo/randomUsers: tohumlu kararli dagitici', () => {
     expect(g.points(100)).toEqual(a);
     expect(g.points(0)).toEqual([]);
   });
-  it('farkli tohum (Yeniden dagit) farkli noktalar; konumlar 0.1 dereceye yuvarlanir; count 1', () => {
+  it('farkli tohum (Yeniden dagit) farkli noktalar; konumlar 1e-4 dereceye yuvarlanir; count 1', () => {
     expect(pts(1, 50)).not.toEqual(pts(2, 50));
     for (const p of pts(1, 20)) {
       expect(p.count).toBe(1);
-      expect(Math.abs(p.lat * 10 - Math.round(p.lat * 10))).toBeLessThan(1e-6);
+      expect(Math.abs(p.lat * 1e4 - Math.round(p.lat * 1e4))).toBeLessThan(1e-6);
       expect(p.lat).toBeGreaterThanOrEqual(-90);
       expect(p.lat).toBeLessThanOrEqual(90);
     }
+  });
+  it('kara maskesi: deniz pikselleri (mavi baskin) 0, kara 1; maske varken noktalar yalniz karaya duser', () => {
+    // 2x1 piksel: sol mavi (deniz), sag kahverengi (kara)
+    expect([...landMask(new Uint8ClampedArray([10, 20, 60, 255, 90, 70, 40, 255]), 2, 1).m]).toEqual([0, 1]);
+    // dogu yarim kure deniz, bati yarim kure kara (hucre basina 8 deneme x 8 hucre: kalan sapma ~(1/2)^8)
+    const LW = 64, LH = 32, m = new Uint8Array(LW * LH);
+    for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) m[y * LW + x] = x < 32 ? 1 : 0;
+    const genis = new Float64Array(W * H).map((_, i) => i + 1); // her hucre esit agirlik
+    genis.land = { m, w: LW, h: LH };
+    const p = createRandomUsers(genis, 3).points(300);
+    const karada = p.filter((q) => q.lon < 0).length;
+    expect(karada / p.length).toBeGreaterThan(0.95); // 64 deneme sonunda kalan nadir sapma payi
   });
 });
 
@@ -254,13 +266,13 @@ describe('createEarth: kullanici maskesi, parlama ve etiket birlikte guncellenir
   it('0 kullanici = 0 sehir isigi: maske maksimumu 0, parlama 0, lit 0; kullanici gelince maske > 0; setUsers([]) ile geri 0', async () => {
     const { e } = mkEarth(); await e.ready;
     expect(max(mask(e).image.data)).toBe(0);
-    expect(e.getUserStats()).toEqual({ lit: 0, glints: 0 });
+    expect(e.getUserStats()).toEqual({ lit: 0, glints: 0, precise: null });
     e.setUsers([{ lat: 41, lon: 29, count: 1 }, { lat: 38.4, lon: 27.1, count: 1 }]);
     expect(max(mask(e).image.data)).toBeGreaterThan(0);
     expect(e.getUserStats().lit).toBe(2);
     e.setUsers([]);
     expect(max(mask(e).image.data)).toBe(0);
-    expect(e.getUserStats()).toEqual({ lit: 0, glints: 0 });
+    expect(e.getUserStats()).toEqual({ lit: 0, glints: 0, precise: null });
   });
   it('ready ONCESI setUsers: maske sonradan da dolu; kayitsiz kullanici = 0 isik (cityOn 0)', async () => {
     const { e } = mkEarth();

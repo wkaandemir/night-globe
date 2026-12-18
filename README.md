@@ -23,6 +23,8 @@ npm run dev   # then open http://localhost:5199/demo/index.html
 
 `three` (tested with `~0.170.0`) is a peer dependency and the only runtime dependency. The package is not published to npm; import `src/createEarth.js` directly or copy `src/` and `public/` into your project.
 
+**Browser support:** needs WebGL2 (current Chrome, Edge, Firefox and Safari 15+). The canvas is decorative: it has no keyboard navigation or screen-reader description, so give it a text alternative on your page if it carries information.
+
 **First load:** about 3.3 MB of textures on desktop (8k night map) or about 2.3 MB on mobile (2k night map, used for containers narrower than 768 px or GPUs without 8192 px textures), plus about 150 KB of gzipped JavaScript in the demo build. Near-zoom night tiles and labels load later, only on demand.
 
 ## Quick start
@@ -58,16 +60,18 @@ Serve `public/textures/` at `assetBase` and `public/geo/` next to it (`textures/
 npx vite
 ```
 
-Open `http://localhost:5199/demo/index.html`. It opens with 3000 random test users (fixed seed) and city names off. Useful query parameters: `?users=<n>` (0 - 10000 random users), `?rotate=0`, `?names=1` (city and country labels), `?map=1` (dark data map when zoomed in), `?overlay=1` (sample markers), `?haze=0`, `?glints=0` (turn off the warm haze / star glints), `?patch=0` (disable the near-zoom night patch), `?perf=1` (frame-time box), `?quality=low|medium|high`.
+Open `http://localhost:5199/demo/index.html`. It opens with 3000 random test users (fixed seed) and city names off. Useful query parameters: `?users=<n>` (0 - 10000 random users), `?rotate=0`, `?names=1` (city and country labels), `?map=0` (turn off the dark data map, which the demo enables by default), `?zmax=<n>` (maximum zoom; the demo uses 10 instead of the library default 4.5), `?pitch=<0..1.2>` (camera tilt when zoomed in; the demo uses 0, top-down), `?land=0` (allow random test users over the sea), `?overlay=1` (sample markers), `?haze=0`, `?glints=0` (turn off the warm haze / star glints), `?patch=0` (disable the near-zoom night patch), `?perf=1` (frame-time box), `?quality=low|medium|high`.
+
+**Settings sidebar.** The **Settings** button (top left) opens a sidebar for trying the options without writing code; it opens by default on wide screens and remembers your choice. Sections fold open and closed (and remember it), so it fits small screens. It also holds the test-user slider. Everything applies without a page reload: display options, the view and every `geo.mapStyle` field (colors, line strength, the zoom where the map appears, the single-light colors) change at once through the live API. Startup settings that `createEarth` reads only once (layers, night patch, `pitchMax`, `zoomRange`, tilt, light azimuth, label language) build a new globe behind the current one and swap it in at the same view when it is ready, keeping the users. Settings are kept in the URL (the map style as `?ms=<JSON>`), so **Copy link** shares them. **Copy config** gives the matching `createEarth` config to paste into your own code, and **Reset all** goes back to the demo defaults. **Labels** switches city and country names between English and Turkish (`?lang=tr`, which loads `geo/tr/`). `?settings=1` opens the sidebar on load; `?clean=1` hides it with the other panels. The sidebar is a lazy chunk (`demo/settingsPanel.js`) and is not part of the library.
 
 ## Look and behavior
 
 - **Night view only.** There is no day mode. City lights are lit only at `setUsers` locations; zero users means a dark night side. NASA base city lights (`layers.cities`) are off by default.
-- **User lights.** Each user location draws a light point; brightness and size grow with `log(1 + count)`. A 1024 x 512 mask built from all users decides where city lights glow (`buildUserMask` in `src/users.js`). Dense clusters get star-like glints (disable with `layers: { glints: false }`). `layers: { haze: false }` removes the dim warm haze that the user mask spreads over sea and surroundings; the light points stay.
+- **User lights.** Each user location draws a light point (up to `users.maxPoints`); brightness and size grow with `log(1 + count)`. A 1024 x 512 mask built from all users decides where city lights glow (`buildUserMask` in `src/users.js`). Dense clusters get star-like glints (disable with `layers: { glints: false }`). `layers: { haze: false }` removes the dim warm haze that the user mask spreads over sea and surroundings; the light points stay.
 - **Clouds.** NASA Blue Marble cloud texture. If it fails to load, the globe opens without clouds and `onerror` fires once.
 - **Camera tilt** follows zoom: flat at zoom <= 1.3, tilting as you zoom in.
 - **Labels.** Off by default (`layers: { cityNames: true }`). No labels on the full globe (zoom < 1.3); country names appear only for countries that have users, city names only where users are. Names come from Natural Earth (`public/geo/`, English; Turkish in `public/geo/tr/`).
-- **Dark data map.** Off by default (`layers: { dataMap: true }`). The space view is unchanged up to zoom 2.8. Between 2.8 and 3.4 the globe crossfades into a flat dark map, which stays through the tiled maximum of 4.5. The map has near-black land, darker sea, a thin grey coastline, gold country borders and dashed province/state (admin-1) borders, with city lights as warm dots on top. Clouds, the night-texture glow, star glints and most of the atmosphere haze are covered or faded out.
+- **Dark data map.** Off by default (`layers: { dataMap: true }`). The space view is unchanged up to zoom 2.4. Between 2.4 and 2.8 the globe crossfades into a flat, near-black map (coastline first, then country borders, then province/state borders and rivers as you zoom in). Independently of the data map, from zoom 2.3 to 2.8 the glow switches to one exact light point per user (every user, not limited by `maxPoints`); this is what you see when zoomed in, with or without the map. Clouds, the night-texture glow, star glints and most of the atmosphere haze fade out. Colors, line strength and the zoom where the map appears are all configurable (`geo.mapStyle`, below).
 
 ## Config
 
@@ -81,12 +85,12 @@ createEarth(el, {
   autoRotate: { enabled: false, speed: 4, resumeMs: 2000 },
   layers: { cityNames: false, dataMap: false, cities: false, bloom: true, stars: true, clouds: true, haze: true, glints: true },
   users: { gainMax: 0, saturation: 1e7, radiusDeg: 2.5, boostMax: 1.0, maxPoints: 64 },
-  geo: { baseUrl: '../geo/', maxLabels: 40, dataMapUrl: '../geo/harita.bin' },
+  geo: { baseUrl: '../geo/', maxLabels: 40, dataMapUrl: '../geo/harita.bin', mapStyle: {} }, // mapStyle: see "Dark data map"
   nightPatch: { minZoom: 3.5 },                       // false disables; see "Night patch"
 });
 ```
 
-`offset`, `geoScale`, `light`, `theme`, `renderer`, `scene` and `nightVariant` also exist but are unstable / undocumented; do not rely on them.
+`pitchMax` (maximum camera tilt when zoomed in, 0..1.2 radians, default 0.95; 0 keeps the camera top-down) is supported. `offset`, `geoScale`, `light`, `theme`, `renderer`, `scene` and `nightVariant` also exist but are unstable / undocumented; do not rely on them.
 
 Invalid values throw `TypeError` / `RangeError` before the renderer is created (except `geo`, which reports through `onerror`). Unknown keys are ignored.
 
@@ -105,8 +109,8 @@ Invalid values throw `TypeError` / `RangeError` before the renderer is created (
 | `resetView(ms)` | Fly back to the configured opening view. |
 | `dragPose()` | Deviation from the opening view `{yaw, pitch}` in degrees. |
 | `setUsers(points)` / `getUsers()` | `points = [{lat, lon, count, name?}]`. Atomic: invalid input throws and keeps the previous state. `getUsers()` returns `{points, total, dots}`. |
-| `getUserStats()` | `{ lit, glints }`. |
-| `setGeo({cityNames?, dataMap?})` / `getGeo()` | Toggle city/country labels and the dark data map; `getGeo()` returns `{cityNames, dataMap}`. |
+| `getUserStats()` | `{ lit, glints, precise }`; `precise` is the exact-light layer state (`{points, fade, visible}`), or `null` before it loads. |
+| `setGeo({cityNames?, dataMap?, mapStyle?})` / `getGeo()` | Toggle city/country labels and the dark data map, or change `geo.mapStyle` live (`null` = defaults); `getGeo()` returns `{cityNames, dataMap}`. |
 | `addMarker` / `removeMarker` / `markerScreen` | Overlay markers (see `src/overlay.js`). |
 | `setAutoRotate({enabled?, speed?})` / `getAutoRotate()` | Automatic rotation (off by default; respects `prefers-reduced-motion`). |
 | `setQuality(q)` / `getQuality()` | Manual quality tier or `'auto'`. |
@@ -124,7 +128,7 @@ Navigation gestures: drag rotates (slower when zoomed in), wheel zooms, two-fing
 | `saturation` | 1e7 | > 1, finite | Count at which the log weight reaches 1. |
 | `radiusDeg` | 2.5 | (0, 30] | Radius of the local glow in degrees. |
 | `boostMax` | 1.0 | >= 0, finite | Extra multiplier at the center of a fully weighted point. |
-| `maxPoints` | 64 | integer 1..64 | Maximum drawn light points (highest `count` first). Capped at 64 because the fragment shader loops over every point for every pixel. |
+| `maxPoints` | 64 | integer 1..64 | Maximum glow points in the space view (highest `count` first; the zoomed-in exact lights draw every user). Capped at 64 because the fragment shader loops over every point for every pixel. |
 
 `setUsers` validation: `lat`/`lon` finite, `|lat| <= 90`, `|lon| <= 360`; `count` finite and >= 0. Longitudes wrap to (-180, 180]; duplicates (4 decimals) are merged.
 
@@ -144,12 +148,47 @@ const earth = createEarth(el, { layers: { dataMap: true } });
 earth.setGeo({ dataMap: false });
 ```
 
-- **Zoom.** Below zoom 2.8 nothing is drawn and the space view is unchanged. From 2.8 to 3.4 the map crossfades in (smoothstep), and it stays fully on up to 4.5.
-- **Loading.** The code is a second lazy chunk (`import('./geo/datamap.js')`, about 3.8 KB gzip), loaded only when `dataMap` is on. Its line data, `harita.bin` (164 KB, 122 KB gzip; country and province borders), is requested once, only when the option is on and the zoom reaches 2.4. With the option off nothing is downloaded or drawn.
-- **Land, sea and coastline.** These come from the blue-marble day texture the globe already loads (the same ocean mask the earth shader uses), so they add no download. City lights come from the night texture times the user mask, the same as on the globe.
-- **Location.** The default is `geo/harita.bin` next to the textures folder, independent of `geo.baseUrl`, so `geo/tr/` needs no copy. Override it with `geo: { dataMapUrl }`.
-- **Rendering.** The map is one extra sphere mesh that reuses the earth geometry and texture uniforms. All border lines are one indexed line geometry (a single draw call), and the province dash is computed in the shader. User dots and markers stay on top. While the map is fully faded out, both objects are hidden.
-- **Errors.** A load error fires `onerror` once; the dark base map still shows without lines. Turning the option off and on again retries.
+- **Zoom.** Below zoom 2.4 nothing is drawn and the space view is unchanged. From 2.4 to 2.8 the map crossfades in (smoothstep). Lines appear in steps: coastline 2.6-3.0, country borders 2.8-3.2, province/state borders 3.0-3.4, major rivers and motorways 3.0-3.6. Minor rivers and small lakes (4.5-6) and main roads (5-6.5) only appear if you raise `zoomRange` above the default maximum of 4.5; their data is part of `harita.bin` either way.
+- **Loading.** The code is a second lazy chunk (`import('./geo/datamap.js')`, about 7 KB gzip), loaded only when `dataMap` is on. Its data is requested once, only when the option is on: `kara.bin` from zoom 2.4 and `harita.bin` from zoom 2.6. Sizes: `harita.bin` (352 KB, 275 KB gzip; borders, rivers, roads) and `kara.bin` (950 KB, 556 KB gzip; land, glaciers, urban areas, lakes). With the option off nothing is downloaded or drawn.
+- **Data and license.** All map data is Natural Earth (public domain), prepared by `scripts/veri-hazirla.mjs`. No OpenStreetMap, no tiles, no API key. Country polygons and borders use Natural Earth's Turkey point-of-view layer (`ne_10m_admin_0_countries_tur`); `public/geo/LISANS.md` lists the layers and what differs from the default view.
+- **Location.** The default is `geo/harita.bin` (and `geo/kara.bin` next to it) next to the textures folder, independent of `geo.baseUrl`, so `geo/tr/` needs no copy. Override it with `geo: { dataMapUrl }`.
+
+- **Rendering.** The map is one extra sphere mesh that reuses the earth geometry and texture uniforms. All border lines are one indexed line geometry (a single draw call), province lines are solid (the shader still supports a dash pattern). User dots and markers stay on top. While the map is fully faded out, both objects are hidden.
+- **Errors.** A load error fires `onerror` once; the dark base map still shows without lines. Turning the option off and on again retries `harita.bin`; a failed `kara.bin` is not retried until the page reloads.
+
+#### Customizing the look: `geo.mapStyle`
+
+Every field is optional; anything you leave out keeps the default. Invalid values (bad color, unknown key, zoom outside 1..6) are reported through `onerror`. A bad map field keeps the map off; a bad `lights` or `zoom` value keeps the space-view glow instead of the exact lights (you may get one report from each layer). Map colors are only checked when `dataMap` is on. The coast color is also used for lake shores, at half the alpha. If you set `dataMapUrl`, put `kara.bin` in the same folder.
+
+```js
+createEarth(el, {
+  layers: { dataMap: true },
+  geo: {
+    mapStyle: {
+      zoom: 3.2,                       // zoom where the map is fully on (default 2.8); every transition shifts with it
+      land: '#111215', sea: '#030304', // ground colors
+      coast: ['#2c2f35', 1],           // lines: '#rrggbb' or ['#rrggbb', alpha 0..1]
+      country: ['#3f434a', 0.85],
+      province: '#202226',             // province / state (admin-1)
+      river: '#060708', motorway: '#25282d', road: '#1c1e22',
+      urban: '#17191d', glacier: '#16171b', lake: '#030304', // areas; lake defaults to sea
+      lights: { core: '#f4e6c8', edge: '#e6b874', halo: '#b88446' }, // exact per-user light when zoomed in
+    },
+  },
+});
+```
+
+Dark and muted colors (like the defaults) are shown as written: the renderer compensates for its tone mapping. Very bright or saturated colors cannot be reached exactly and come out paler (for example `#00ff00` shows as about `#93e459`); with bloom on, very bright light colors may also glow.
+
+To change the style after start, call `earth.setGeo({ mapStyle: {...} })`. It replaces the whole style (fields you leave out go back to the defaults; `null` restores all of them) and redraws at once without reloading data. An invalid style is reported through `onerror` and the current one stays.
+
+#### Changing the data
+
+The map files are generated, not hand-made. Edit the `AYAR.harita` layers in `scripts/veri-hazirla.mjs` and run it again to rebuild `public/geo/harita.bin` and `kara.bin`:
+
+- Each line type has a Natural Earth source and a simplification tolerance (`tol`). Set `kaynak: null` to drop a type (district borders are off this way).
+- `seyrek` drops province/state borders in countries whose units are too small to read at this scale (for example North Macedonia or Slovenia). Lower it to keep more countries, raise it to drop more. The script logs which countries were dropped.
+- `atla` drops province/state borders for listed countries outright (Cyprus: only the south has them in Natural Earth). `birlestir` on the country layer merges units into one country so no border is drawn between them (the UK bases and the UN buffer zone on Cyprus are merged into Cyprus; the Northern Cyprus border stays).
 
 ## Night patch (near-zoom detail)
 

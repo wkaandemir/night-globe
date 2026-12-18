@@ -14,7 +14,7 @@ import {
 import { resolveDrag, wrapDeg } from './interaction.js'; // dilim 3
 import { resolveNav } from './navigation.js'; // dilim 4a
 import { normalizeUsers, packUsers, globalGain, buildUserMask } from './users.js'; // dilim 4b
-import { createDotLayer, createGlintLayer } from './dots.js'; // isik noktalari cizimi + yildiz parlamasi (gece-ornek)
+import { createDotLayer, createGlintLayer, PRECISE_ZOOM } from './dots.js'; // isik noktalari cizimi + yildiz parlamasi (gece-ornek)
 import { attachOverlay } from './overlay.js'; // dilim 3: surukleme, isaretci
 import { createQualityMonitor, resolveQuality, pixelRatioFor } from './quality.js'; // FPS kalite kademesi (saf cekirdek)
 import { resolveGeo, siblingGeoBase } from './geo/config.js'; // geo (sehir adi) ayari dogrulamasi (hafif, ana pakette; katman parcasi ayri)
@@ -191,6 +191,7 @@ const earthFrag = (maxPoints) => /* glsl */ `
   uniform vec3 rimCool;
   uniform float cityOn;
   uniform float uHaze; // 0: kullanici maskesi altindaki sicak taban ve hale kapali
+  uniform float uPrecise; // tam konum gecisi (0..1): kullanici maskesi ve gauss parlama soner (src/precise.js)
   uniform float uZoomFade; // D3: limb isimasi carpani (zoomFade)
   varying vec2 vUv;
   varying vec3 vN;
@@ -275,11 +276,11 @@ const earthFrag = (maxPoints) => /* glsl */ `
         ub += u.w * exp(-th * th * uUserInvR2);
       }
     }
-    float ux = uCityGain * (1.0 + uBoostMax * ub); // >= 1; hic kullanici yoksa tam 1.0
+    float ux = uCityGain * (1.0 + uBoostMax * ub * (1.0 - uPrecise)); // >= 1; hic kullanici yoksa tam 1.0
     float ud = ux - 1.0; // >= 0
     float um = 1.0 + min(ud, ${f1(T.userKnee)}) + ${f1(T.userCap - 1 - T.userKnee)} * (1.0 - exp(-max(ud - ${f1(T.userKnee)}, 0.0) / ${f1(T.userCap - 1 - T.userKnee)})); // ud = 0 -> tam 1
     // Gece ornek: sehir isigi yalniz kullanici maskesi altinda (cityOn 1 ise her yerde). 0 kullanici -> maske 0 -> isik yok.
-    float um0 = texture2D(userMask, uv).r;
+    float um0 = texture2D(userMask, uv).r * (1.0 - uPrecise);
     float reveal = max(cityOn, um0);
     col += cc * pow(city, 1.0) * ${T.cityGain} * um * reveal * ${T.ngCity};
     // Sicak pus: sehir kumeleri cevresinde sonuk turuncu hale (bloom degil; esigin cok altinda).
@@ -612,12 +613,13 @@ function loadTex(loader, url, srgb = true) {
  *   autoRotate:{enabled (varsayilan false), speed (derece/sn, varsayilan 4, |speed| <= 60), resumeMs (varsayilan 2000)}}
  *   autoRotate: merkez boylami azalir (yuzey ekranda soldan saga akar); surukleme, ucus, setView, tekerlekte durur;
  *   prefers-reduced-motion: reduce ise donmez. API: setAutoRotate({enabled?, speed?}), getAutoRotate().
+ *   pitchMax: en yakin zoom'da kamera egimi (rad, [0, 1.2], varsayilan 0.95); 0 = hep tepeden bakis.
  *   geoScale: cografyanin aci olcegi, [0.4, 1.5], varsayilan 1 (gercek kure); < 1 kitalari kucultur (sanatsal).
  *   drag.mode: 'free' (varsayilan, kalici gezinme) | 'return' (birakinca kadraja doner); zoomRange [min, max] (varsayilan [0.5, 4.5] 8 denendi, yer taninmadi; eskiden 4).
  * @returns api {config, nightVariant ('8k'|'2k'), ready, render, resize, renderer, scene,
  *   camera, addMarker, removeMarker, markerScreen, dragPose, getView, setView, flyTo, resetView, dispose}
  *   layers.cityNames: sehir adlari (varsayilan KAPALI); config.geo {baseUrl, maxLabels};
- *   api.setGeo({cityNames?}), api.getGeo(), api.onerror. (Ulke/il sinir katmani 11-27'de kaldirildi.)
+ *   api.setGeo({cityNames?, dataMap?, mapStyle?}), api.getGeo(), api.onerror. (Ulke/il sinir katmani 11-27'de kaldirildi.)
  * @param {object} [opts] {assetBase} doku klasoru (varsayilan 'textures/', sayfaya gore goreli)
  */
 export function createEarth(el, config = {}, opts = {}) {
@@ -626,6 +628,8 @@ export function createEarth(el, config = {}, opts = {}) {
   if (opts == null || typeof opts !== 'object') throw new TypeError(`opts nesne olmali: ${opts}`);
   const base = opts.assetBase ?? 'textures/';
   if (typeof base !== 'string') throw new TypeError(`opts.assetBase dize olmali: ${base}`);
+  const PM = config?.pitchMax ?? T.pitchMax; // en yakin zoom egimi (rad); 0 = hep tepeden (harita gibi)
+  if (!(PM >= 0 && PM <= 1.2)) throw new RangeError(`pitchMax [0, 1.2] olmali: ${PM}`);
   const cfg = resolveConfig(config); // dilim 4b: cfg.users resolveUsers uzerinden dogrulanir
   cfg.drag = resolveDrag(config?.drag); // dilim 3: {enabled, sensitivity, returnMs}
   const nav = resolveNav(config); // dilim 4a: {mode, zoomRange}; renderer'dan once dogrulanir
@@ -685,6 +689,15 @@ export function createEarth(el, config = {}, opts = {}) {
   const zoomUni = { uZoomFade: { value: fadeOf(cfg.zoom) } }; // D3: dunya + kabuk ortak; flare opakligi da buna bagli
   // bulut zoom sonumu, yakin ayrinti, icinden gecis; zoom <= 2.5'te hepsi 0 (kure + orta aynen).
   const sm = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+  // Tam konum gecisi: uPrecise dunya shader'inda kullanici maskesini/parlamayi, preciseFade nokta ve parlama katmanlarini sondurur.
+  const preciseUni = { uPrecise: { value: 0 } }, preciseFade = { value: 1 };
+  let precise = null, preciseBusy = false, preciseDead = false, cityU = null;
+  // config.geo.mapStyle.zoom (haritanin tam gorundugu zoom; datamap.js resolveMapStyle ile ayni aralik): tek isik gecisi de kayar.
+  // Aralik disi: precise.js firlatir (onerror bir kez, katman kapanir, eski gorunum kalir).
+  // setGeo({mapStyle}) ile canli degisir (msSet).
+  let ms = config?.geo?.mapStyle, pz, pzShift;
+  const msSet = () => { pz = ms?.zoom; pzShift = pz >= 1 && pz <= 6 ? pz - PRECISE_ZOOM[1] : 0; };
+  msSet();
   const cloudNearOf = (z) => sm(1.8, 3.2, z); // inceltme rampasi (ilk deger + setCameraZoom ortak); <= 1.8'de 0
   const cloudUni = {
     uCloudNear: { value: cloudNearOf(cfg.zoom) }, uCloudDetail: { value: sm(2.5, 3, cfg.zoom) }, uCloudPass: { value: sm(3.3, 4, cfg.zoom) },
@@ -718,7 +731,7 @@ export function createEarth(el, config = {}, opts = {}) {
     // uzakta tam kure, en yakinda ufuk + ince mavi kenar ustte. Egim = pitchMax * smoothstep(1.3, 3.6, zoom).
     const s = Math.min(1, Math.max(0, (zoom - 1.3) / 2.3));
     pitchK = s * s * (3 - 2 * s);
-    const p = T.pitchMax * pitchK, h = dist - 1;
+    const p = PM * pitchK, h = dist - 1;
     pitchRad = p;
     dotLayer?.setZoom(zoom); // isaretci/nokta yuksekligi zoom'a gore (liftScale)
     glintLayer?.setZoom(zoom);
@@ -886,6 +899,7 @@ export function createEarth(el, config = {}, opts = {}) {
         cityOn: { value: cfg.layers.cities ? 1 : 0 },
         uHaze: { value: cfg.layers.haze ? 1 : 0 },
         ...userUni,
+        ...preciseUni,
         ...zoomUni,
         ...patchUni,
       },
@@ -899,12 +913,13 @@ export function createEarth(el, config = {}, opts = {}) {
 
     // Isik noktalari: her kullanici konumu bir nokta; 0 kullanici = 0 nokta.
     dotLayer = createDotLayer(globe, uc, { c: frameC, k: cfg.geoScale }, renderer.getPixelRatio(), {
-      cityColor: earthMat.uniforms.cityColor, cityLow: earthMat.uniforms.cityLow,
+      cityColor: earthMat.uniforms.cityColor, cityLow: earthMat.uniforms.cityLow, uFade: preciseFade,
     });
+    cityU = earthMat.uniforms.cityColor;
     disposables.push(dotLayer);
     if (cfg.layers.glints) {
       glintLayer = createGlintLayer(globe, 64, { c: frameC, k: cfg.geoScale }, renderer.getPixelRatio(), {
-        cityColor: earthMat.uniforms.cityColor,
+        cityColor: earthMat.uniforms.cityColor, uFade: preciseFade,
       });
       disposables.push(glintLayer);
     }
@@ -1124,6 +1139,7 @@ export function createEarth(el, config = {}, opts = {}) {
     skySync();
     overlay.update(); // dilim 3: etiket konumlari
     geo?.update(); // sehir adi: yalniz kamera/olcek degisince hesaplar
+    preciseSync(); // once: patchSync uPrecise'i okur
     patchSync(); // gece yamasi: yalniz zoom > minZoom iken (yoksa ucuz ret)
     if (composer) composer.render();
     else renderer.render(scene, camera);
@@ -1156,7 +1172,28 @@ export function createEarth(el, config = {}, opts = {}) {
     userUni.uCityGain.value = globalGain(usersState.total, uc);
     syncDots();
     geo?.setUsers(usersAll);
+    precise?.set(usersAll);
     if (isReady) render();
+  }
+
+  // Tam konum katmani (src/precise.js): tembel parca, kayik gecis baslangicindan (PRECISE_ZOOM[0] + pzShift) 0.5 once ve kullanici
+  // varken yuklenir; hata -> onerror, katman kapanir. Gecis (uPrecise / preciseFade) katman VAR olana dek 0 / 1: eski noktalar ve maske
+  // kalir (yuklenemezse kalici). Her render'da hesaplanir (setCameraZoom degil): katman sonradan gelince de dogru.
+  function preciseSync() {
+    const k = precise ? sm(PRECISE_ZOOM[0] + pzShift, PRECISE_ZOOM[1] + pzShift, curZoom) : 0;
+    preciseUni.uPrecise.value = k;
+    preciseFade.value = 1 - k;
+    if (disposed || !isReady || preciseDead) return;
+    if (precise) { precise.update(k, curZoom); return; }
+    if (preciseBusy || !(curZoom >= PRECISE_ZOOM[0] + pzShift - 0.5) || !usersAll.length) return;
+    preciseBusy = true;
+    import('./precise.js').then((m) => {
+      if (disposed) return;
+      precise = m.createPreciseLayer({ globe, frame: { c: frameC, k: cfg.geoScale }, dpr: renderer.getPixelRatio(), cityColor: cityU, colors: ms?.lights, zoom: pz });
+      disposables.push(precise);
+      precise.set(usersAll);
+      render();
+    }).catch((e) => { preciseDead = true; if (!disposed) geoReport(e); }).finally(() => { preciseBusy = false; });
   }
 
   // Sehir adi katmani (11-27): ayri parca, ilk acilista import() ile yuklenir. Kutuphane varsayilani KAPALI.
@@ -1182,7 +1219,7 @@ export function createEarth(el, config = {}, opts = {}) {
       if (disposed) return;
       geo = m.createGeoLayer({
         globe, camera, el, win, frame: { c: frameC, k: cfg.geoScale }, getZoom: () => curZoom, render, onError: geoReport,
-        cfg: geoCfg,
+        cfg: { ...geoCfg, mapStyle: ms },
       });
       geo.setUsers(usersAll);
       geo.set(geoWant);
@@ -1193,9 +1230,10 @@ export function createEarth(el, config = {}, opts = {}) {
   let patch = null, patchBusy = false, patchDead = false;
   function patchSync() {
     if (disposed || !isReady || patchDead || !patchWant) return;
-    const v = overlay.view();
-    if (patch) { patch.update({ lat: v.lat, lon: v.lon, zoom: v.zoom, pitch: pitchRad }); return; }
-    if (patchBusy || !(v.zoom > patchMinZoom)) return;
+    // tam konum katmani tam acik ve cities kapali: maske 0, yama gorunmez -> zoom 0 gibi (istek yok, bekleyenler iptal). Katman yoksa eskisi gibi.
+    const v = overlay.view(), z = precise && !cfg.layers.cities && preciseUni.uPrecise.value > 0.999 ? 0 : v.zoom;
+    if (patch) { patch.update({ lat: v.lat, lon: v.lon, zoom: z, pitch: pitchRad }); return; }
+    if (patchBusy || !(z > patchMinZoom)) return;
     patchBusy = true;
     import('./nightPatch.js').then((m) => {
       if (disposed) return;
@@ -1207,12 +1245,18 @@ export function createEarth(el, config = {}, opts = {}) {
     }).catch((e) => { patchDead = true; if (!disposed) geoReport(e); }).finally(() => { patchBusy = false; });
   }
 
-  /** Sehir adlari / karanlik veri haritasi ac-kapa (verilmeyen alan korunur; bilinmeyen alan yok sayilir). Gecersiz tur TypeError (durum degismez); dispose sonrasi no-op. */
+  /** Sehir adlari / karanlik veri haritasi ac-kapa, mapStyle canli degistir (verilmeyen alan korunur; bilinmeyen alan yok sayilir). Gecersiz tur TypeError (durum degismez); dispose sonrasi no-op. */
   function setGeo(w) {
     if (disposed) return;
     if (w === null || typeof w !== 'object') throw new TypeError(`setGeo nesne olmali: ${w}`);
     for (const k of ['cityNames', 'dataMap']) if (w[k] !== undefined && typeof w[k] !== 'boolean') throw new TypeError(`setGeo.${k} boolean olmali: ${w[k]}`);
     geoWant = { cityNames: w.cityNames ?? geoWant.cityNames, dataMap: w.dataMap ?? geoWant.dataMap };
+    // mapStyle: canli harita stili (null = varsayilan); gecersiz -> onerror, cizili stil kalir
+    if (w.mapStyle !== undefined) {
+      ms = w.mapStyle; msSet();
+      try { geo?.setStyle(ms); precise?.setStyle(ms?.lights, pz); } catch (e) { geoReport(e); }
+      render();
+    }
     geoSync();
   }
 
@@ -1240,7 +1284,7 @@ export function createEarth(el, config = {}, opts = {}) {
     /** Normalize edilmis kopya: {points: [{lat, lon, count, name?}] (count'a gore azalan, maxPoints'e kesilmis), total (kesilenler dahil toplam), dots (cizilen isik noktasi sayisi = count > 0 olan nokta)}. */
     getUsers: () => ({ points: usersState.points.map((p) => ({ ...p })), total: usersState.total, dots: usersState.points.filter((p) => p.count > 0).length }),
     /** Gece ornek: {lit: isikli konum sayisi (maxPoints kesmesiz), glints: cizilen yildiz parlamasi}. */
-    getUserStats: () => ({ lit: litCount, glints: glintCount }),
+    getUserStats: () => ({ lit: litCount, glints: glintCount, precise: precise?.stats() ?? null }),
     /** (11-29): gece yamasi durumu {level, tiles, requests, inflight, queued, failed, shown, limitHit}; yama yuklenmediyse null. */
     getPatchStats: () => patch?.stats() ?? null,
     dispose() {

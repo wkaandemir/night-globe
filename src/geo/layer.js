@@ -19,16 +19,16 @@ const CITY_CW = 8.3, CITY_H = 16, COUNTRY_H = 14; // cakisma kutusu: sehir 13px 
 const MIN_F = 0.12; // pickLabels varsayilan minF ile ayni: f <= MIN_F adayi elenir (arka yuz/ufuk)
 const HOLD = Math.log(2); // etiket histerezisi: onceki karede gorunen aday siralamada +HOLD puan; p = -ln(1 + sira) oldugundan bu "sira degeri yariya iner" demektir
 
-// Etiket rengi: krem + siyah golge (tek gece gorunumu).
+// Etiket rengi (tasarim tur 4): soguk gri, deniz renginde ince hale; sicak renk yalniz kisi.
 // Renk/golge katman kokunde CSS degiskeni (THEME_CSS).
 const LABEL_CSS = 'position:absolute;left:0;top:0;height:14px;line-height:14px;padding-left:6px;white-space:nowrap;'
   + 'font:500 11px/14px system-ui,sans-serif;letter-spacing:.02em';
-// Renk/golge degiskenleri hareket eden etiket kokunde degil metin dugumunde: kokte var() her stil yazimini ~2,8x pahali yapar (40 etiket: 0,229 -> 0,08 ms/kare, out/olcum/etiket-hareket-2026-11-27/micro.mjs); color/text-shadow miras alindigindan gorunum ayni
+// Renk/golge degiskenleri hareket eden etiket kokunde degil metin dugumunde: kokte var() her stil yazimini ~2,8x pahali yapar (40 etiket: 0,229 -> 0,08 ms/kare olculdu); color/text-shadow miras alindigindan gorunum ayni
 const TXT_CSS = 'color:var(--eg-c);text-shadow:var(--eg-s)';
 const DOT_CSS = 'position:absolute;left:-1px;top:5.5px;width:3px;height:3px;border-radius:50%;background:var(--eg-d)';
 const LAYER_CSS = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
 // Tek gece gorunumu: gunduz temasi kaldirildi; renk/golge degiskenleri sabit, katman kokunde bir kez yazilir.
-const THEME_CSS = '--eg-c:#fff4e0;--eg-d:rgba(255,236,205,0.9);--eg-s:0 0 3px #000,0 0 6px #000,0 0 10px rgba(0,0,0,.9);--eg-sc:0 0 5px rgba(0,0,0,1),0 0 2px rgba(0,0,0,1)';
+const THEME_CSS = '--eg-c:#c8d0dc;--eg-d:#838ea1;--eg-s:0 0 2px #07090e,0 0 4px rgba(7,9,14,.85);--eg-sc:0 0 2px #07090e,0 0 4px rgba(7,9,14,.85)';
 
 /**
  * @param {object} o {globe, camera, el, win, frame: {c, k}, cfg (resolveGeo), getZoom, render, onError}
@@ -118,7 +118,7 @@ export function createGeoLayer({ globe, camera, el, win, frame, cfg, getZoom, re
     blBusy = true;
     import('./datamap.js').then((m) => {
       if (gone) return;
-      bl = m.createDataMapLayer({ globe, el, win, frame, url: cfg.dataMapUrl, getZoom, render, onError: fail2 });
+      bl = m.createDataMapLayer({ globe, el, win, frame, url: cfg.dataMapUrl, style: cfg.mapStyle, getZoom, render, onError: fail2 });
       bl.set(want.dataMap);
       render();
     }).catch((e) => { blDead = true; if (!gone) fail2(e); }).finally(() => { blBusy = false; });
@@ -191,7 +191,7 @@ export function createGeoLayer({ globe, camera, el, win, frame, cfg, getZoom, re
       n.ci = e.i; next.set(e.i, n);
       if (n.name !== e.name) { n.tx.textContent = e.name; n.name = e.name; }
       const kind = cities.cands[e.i].kind === 'country' ? 'country' : 'city';
-      if (n.kind !== kind) { n.kind = kind; n.d.style.cssText = kind === 'country' ? `${LABEL_CSS};${COUNTRY_CSS}` : `${LABEL_CSS};${CITY_CSS}`; n.d.dataset.kind = kind; n.tx.style.cssText = kind === 'country' ? 'color:rgba(200,218,255,.72);text-shadow:var(--eg-sc)' : TXT_CSS; n.tr = n.op = ''; n.shown = false; }
+      if (n.kind !== kind) { n.kind = kind; n.d.style.cssText = kind === 'country' ? `${LABEL_CSS};${COUNTRY_CSS}` : `${LABEL_CSS};${CITY_CSS}`; n.d.dataset.kind = kind; n.tx.style.cssText = kind === 'country' ? 'color:#66728a;text-shadow:var(--eg-sc)' : TXT_CSS; n.tr = n.op = ''; n.shown = false; }
       const tr = `translate(${e.x.toFixed(1)}px, ${(e.y - (kind === 'country' ? 7 : 8)).toFixed(1)}px)`, op = e.a.toFixed(2);
       if (n.tr !== tr) { n.d.style.transform = tr; n.tr = tr; }
       if (n.op !== op) { n.d.style.opacity = op; n.op = op; }
@@ -220,6 +220,12 @@ export function createGeoLayer({ globe, camera, el, win, frame, cfg, getZoom, re
       render();
     },
     get: () => ({ ...want }),
+    /** Canli harita stili: veri haritasi parcasina gecer (henuz yoksa acilinca bu stille kurulur). Gecersiz -> firlatir. */
+    setStyle(s) {
+      if (gone) return;
+      bl?.setStyle(s);
+      cfg = { ...cfg, mapStyle: s };
+    },
     update() {
       if (gone) return;
       bl?.update();
