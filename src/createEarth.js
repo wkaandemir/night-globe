@@ -1245,18 +1245,20 @@ export function createEarth(el, config = {}, opts = {}) {
     }).catch((e) => { patchDead = true; if (!disposed) geoReport(e); }).finally(() => { patchBusy = false; });
   }
 
-  /** Sehir adlari / karanlik veri haritasi ac-kapa, mapStyle canli degistir (verilmeyen alan korunur; bilinmeyen alan yok sayilir). Gecersiz tur TypeError (durum degismez); dispose sonrasi no-op. */
+  /** Sehir adlari / karanlik veri haritasi ac-kapa, mapStyle canli degistir (verilmeyen alan korunur; bilinmeyen alan yok sayilir). Gecersiz tur TypeError (durum degismez); mapStyle dogrulanip mikro gorev sonra uygulanir, gecersiz -> onerror; dispose sonrasi no-op. */
   function setGeo(w) {
     if (disposed) return;
     if (w === null || typeof w !== 'object') throw new TypeError(`setGeo nesne olmali: ${w}`);
     for (const k of ['cityNames', 'dataMap']) if (w[k] !== undefined && typeof w[k] !== 'boolean') throw new TypeError(`setGeo.${k} boolean olmali: ${w[k]}`);
     geoWant = { cityNames: w.cityNames ?? geoWant.cityNames, dataMap: w.dataMap ?? geoWant.dataMap };
-    // mapStyle: canli harita stili (null = varsayilan); gecersiz -> onerror, cizili stil kalir
-    if (w.mapStyle !== undefined) {
-      ms = w.mapStyle; msSet();
-      try { geo?.setStyle(ms); precise?.setStyle(ms?.lights, pz); } catch (e) { geoReport(e); }
-      render();
-    }
+    // mapStyle: canli harita stili (null = varsayilan). Once tam dogrulama (katmanlar yuklu olmasa da; iki tembel parcanin saf
+    // dogrulayicisi), sonra uygulama (mikro gorev sonra). Gecersiz -> onerror, hicbir sey degismez.
+    const v = w.mapStyle;
+    if (v !== undefined) Promise.all([import('./geo/datamap.js'), import('./precise.js')]).then(([d, p]) => {
+      if (disposed) return;
+      d.resolveMapStyle(v); p.preciseColors(v?.lights, v?.zoom);
+      ms = v; msSet(); geo?.setStyle(v); precise?.setStyle(v?.lights, pz); render();
+    }).catch(geoReport);
     geoSync();
   }
 

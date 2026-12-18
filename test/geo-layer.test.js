@@ -657,3 +657,18 @@ describe('createEarth: geo baglantisi', () => {
     expect(geoLines(e).length).toBe(0);
   });
 });
+
+describe('createGeoLayer: setStyle (canli harita stili)', () => {
+  it('veri haritasi parcasi yokken saklanir (atmaz); parca kurulunca stil ona gecer, gecersiz stil firlatir', async () => {
+    const t = mkLayer({ zoom: 0.8 });
+    expect(() => t.layer.setStyle({ zoom: 9 })).not.toThrow(); // parca yok: dogrulama createEarth'te (setGeo)
+    t.layer.setStyle({ zoom: 3 });
+    t.layer.set({ dataMap: true });
+    await settle();
+    expect(t.layer.stats().dataMap).not.toBeNull();
+    expect(t.errors).toEqual([]);
+    expect(() => t.layer.setStyle({ zoom: 9 })).toThrow(RangeError); // parcaya iletildi
+    expect(() => t.layer.setStyle({ land: '#102030' })).not.toThrow();
+    t.layer.dispose();
+  });
+});

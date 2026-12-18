@@ -180,7 +180,7 @@ createEarth(el, {
 
 Dark and muted colors (like the defaults) are shown as written: the renderer compensates for its tone mapping. Very bright or saturated colors cannot be reached exactly and come out paler (for example `#00ff00` shows as about `#93e459`); with bloom on, very bright light colors may also glow.
 
-To change the style after start, call `earth.setGeo({ mapStyle: {...} })`. It replaces the whole style (fields you leave out go back to the defaults; `null` restores all of them) and redraws at once without reloading data. An invalid style is reported through `onerror` and the current one stays.
+To change the style after start, call `earth.setGeo({ mapStyle: {...} })`. It replaces the whole style (fields you leave out go back to the defaults; `null` restores all of them) and redraws without reloading data. The style is checked first and applied a moment later (the call returns at once): an invalid style is reported through `onerror` and nothing changes, even before the map has loaded.
 
 #### Changing the data
 

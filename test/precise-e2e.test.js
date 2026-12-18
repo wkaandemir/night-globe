@@ -244,3 +244,67 @@ describe('gece yamasi gorunmezken karo istegi yok', () => {
     expect(tileFetches()).toHaveLength(n);
   });
 });
+
+describe('setGeo({ mapStyle }) canli stil (dogrula, sonra uygula)', () => {
+  const edge = (e) => find(e, (o) => o.material?.uniforms?.uEdge)?.material.uniforms.uEdge.value.clone();
+  it('gecerli zoom: kayma canli degisir (zoom 6 -> 2: zoom 5 te uPrecise 0 -> 1)', async () => {
+    const e = mkEarth({ geo: { mapStyle: { zoom: 6 } } });
+    await e.ready;
+    e.setUsers(USERS);
+    await at(e, 5);
+    expect(uPrecise(e)).toBe(0);
+    e.setGeo({ mapStyle: { zoom: 2 } });
+    await at(e, 5);
+    expect(uPrecise(e)).toBe(1);
+  });
+  it('gecersiz zoom (7): onerror TAM 1 kez, eski kayma kalir (uPrecise 0)', async () => {
+    const errs = [];
+    const e = mkEarth({ geo: { mapStyle: { zoom: 6 } } });
+    e.onerror = (x) => errs.push(x);
+    await e.ready;
+    e.setUsers(USERS);
+    await at(e, 5);
+    e.setGeo({ mapStyle: { zoom: 7 } });
+    await at(e, 5);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toBeInstanceOf(RangeError);
+    expect(uPrecise(e)).toBe(0);
+  });
+  it('gecersiz lights (katman yuklu): onerror 1 kez, ne kayma ne renk degisir', async () => {
+    const errs = [];
+    const e = mkEarth({ geo: { mapStyle: { zoom: 2 } } });
+    e.onerror = (x) => errs.push(x);
+    await e.ready;
+    e.setUsers(USERS);
+    await at(e, 3);
+    const c0 = edge(e);
+    e.setGeo({ mapStyle: { zoom: 6, lights: { edge: 'red' } } });
+    await at(e, 3);
+    expect(errs).toHaveLength(1);
+    expect(uPrecise(e)).toBe(1); // zoom 6 uygulanmadi
+    expect(edge(e).equals(c0)).toBe(true);
+  });
+  it('gecerli lights: katmanin rengi degisir', async () => {
+    const e = mkEarth();
+    await e.ready;
+    e.setUsers(USERS);
+    await at(e, 3);
+    const c0 = edge(e);
+    e.setGeo({ mapStyle: { lights: { edge: '#ff0000' } } });
+    await at(e, 3);
+    expect(edge(e).equals(c0)).toBe(false);
+  });
+  it('katmanlar yuklenmeden gecersiz stil de reddedilir (onerror 1, sessiz kabul yok); sonra katman eski stille acilir', async () => {
+    const errs = [];
+    const e = mkEarth({ geo: { mapStyle: { zoom: 6 } } });
+    e.onerror = (x) => errs.push(x);
+    await e.ready;
+    e.setGeo({ mapStyle: { foo: 1 } });
+    await settle();
+    expect(errs).toHaveLength(1);
+    e.setUsers(USERS);
+    await at(e, 6);
+    expect(errs).toHaveLength(1);
+    expect(uPrecise(e)).toBe(1);
+  });
+});

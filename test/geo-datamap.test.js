@@ -684,3 +684,26 @@ describe('public/geo/kara.bin butunlugu', () => {
     expect(van).toBeGreaterThan(20);
   });
 });
+
+describe('createDataMapLayer: setStyle (canli)', () => {
+  it('renkler ve zoom kaymasi canli degisir; gecersiz stil firlatir, uniformlar degismez', async () => {
+    const t = mkMap({ zoom: 3.4 });
+    t.layer.set(true);
+    await settle();
+    const bu = t.base().material.uniforms, lu = t.lines().material.uniforms;
+    const land0 = bu.uLand.value.clone(), c0 = lu.uC.value.map((c) => c.clone()), a0 = [...lu.uA.value];
+    t.layer.setStyle({ land: '#ff0000', country: '#00ff00', zoom: 6 });
+    expect(bu.uLand.value.equals(land0)).toBe(false);
+    expect(lu.uC.value[1].equals(c0[1])).toBe(false);
+    expect(lu.uA.value).not.toEqual(a0); // zoom 6: gecisler kayar, 3.4 te cizgiler sonuk
+    const land1 = bu.uLand.value.clone(), a1 = [...lu.uA.value];
+    expect(() => t.layer.setStyle({ zoom: 9 })).toThrow(RangeError);
+    expect(() => t.layer.setStyle({ land: 'red' })).toThrow(TypeError);
+    expect(bu.uLand.value.equals(land1)).toBe(true);
+    expect(lu.uA.value).toEqual(a1);
+    t.layer.setStyle(null); // varsayilan
+    expect(bu.uLand.value.equals(land0)).toBe(true);
+    expect(lu.uA.value).toEqual(a0);
+    t.layer.dispose();
+  });
+});
