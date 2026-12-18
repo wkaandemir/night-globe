@@ -181,7 +181,8 @@ export const AD_DUZELT = {
 };
 
 // tr: Rumence virgullu s/t (U+0219/U+021B) Turkce yazimda cengelli s/t (U+015F/U+0163) olur (Bukres, Temesvar, Yas).
-const trHarf = (s) => s.replace(/ș/g, 'ş').replace(/Ș/g, 'Ş').replace(/ț/g, 'ţ').replace(/Ț/g, 'Ţ');
+// Turk alfabesinde t-cedilla ve a-breve yok: t ve a yazilir (Galati, Braila)
+const trHarf = (s) => s.replace(/[șş]/g, 'ş').replace(/[ȘŞ]/g, 'Ş').replace(/[țţ]/g, 't').replace(/[ȚŢ]/g, 'T').replace(/ă/g, 'a').replace(/Ă/g, 'A');
 
 /**
  * Natural Earth'te hic olmayan il merkezleri (Turkiye'nin 1989-1999 arasi kurulan 9 ili). Kaynak: Wikidata (CC0), il ogesinin

@@ -111,6 +111,9 @@ describe('adSec ulke adi (TUR bakis acisi)', async () => {
   it('Turkcede Rumen virgullu harfler Turk harfine doner', () => {
     expect(adSec({ ADM0_A3: 'ROU', NAME: 'Bucharest', NAME_TR: 'Bükreș' }, 'tr')).toBe('Bükreş');
     expect(adSec({ ADM0_A3: 'ROU', NAME: 'Bucharest', NAME_TR: 'Bükreș' }, 'en')).toBe('Bucharest');
+    expect(adSec({ ADM0_A3: 'ROU', NAME: 'Galati', NAME_TR: 'Galaţi' }, 'tr')).toBe('Galati');
+    expect(adSec({ ADM0_A3: 'ROU', NAME: 'Braila', NAME_TR: 'Brăila' }, 'tr')).toBe('Braila');
+    expect(adSec({ ADM0_A3: 'ROU', NAME: 'Resita', NAME_TR: 'Reşiţa' }, 'tr')).toBe('Reşita');
   });
   it('Ingilizce ad duzeltmeleri', () => {
     expect(adSec({ ADM0_A3: 'LBN', NAME: 'Nabatiye et Tahta' }, 'en')).toBe('Nabatieh');

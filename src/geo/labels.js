@@ -18,6 +18,7 @@ export function pickLabels(cands, { project, lod, max = 40, vw = Infinity, vh = 
     if (out.length >= max) break;
     const L = e.name.length * e.cw, x0 = e.mid ? e.x - L / 2 : e.x + 6; // ulke adi ulkenin ortasina (sola dayali uzun ad komsuya tasiyordu)
     const b = [x0, x0 + L, e.y - e.h / 2, e.y + e.h / 2];
+    if (b[0] < 0 || b[1] > vw || b[2] < 0 || b[3] > vh) continue; // ekran kenarinda kesilen ad gosterilmez
     if (box.some((o) => b[0] < o[1] && o[0] < b[1] && b[2] < o[3] && o[2] < b[3])) continue;
     box.push(b);
     out.push({ name: e.name, x: e.x, y: e.y, a: e.a, i: e.i });

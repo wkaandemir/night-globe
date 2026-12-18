@@ -56,6 +56,7 @@ const CSS = `
 #ng-set .grid3 .row > span { flex: none; }
 #ng-set .grid3 input[inputmode] { width: 100%; min-width: 0; box-sizing: border-box; }
 #ng-set .hex { font: 10px ui-monospace, monospace; opacity: .6; }
+#ng-set .row.ln .hex { display: none; }
 #ng-set input[inputmode], #ng-set select { background: #111; color: inherit;
   border: 1px solid rgba(255,240,220,.25); border-radius: 4px; padding: 1px 4px; font: inherit; }
 #ng-set input[type=color] { width: 26px; height: 20px; padding: 0; border: 1px solid rgba(255,240,220,.25); background: none; cursor: pointer; }
@@ -357,7 +358,7 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
   // Renk kutusu + yaninda hex (siyaha yakin renkler kutudan ayirt edilmiyordu)
   function colorIn(label, color, on) {
     const c = h('input', { type: 'color', 'aria-label': `${label} color` }), x = h('span', { class: 'hex' });
-    const show = () => { x.textContent = c.value.toLowerCase(); };
+    const show = () => { x.textContent = c.title = c.value.toLowerCase(); }; // cizgi satirinda hex gizli (ad kesiliyordu), title'da
     c.value = color; show();
     c.addEventListener('input', () => { show(); on(); });
     return { c, x, set: (v) => { c.value = v; show(); } };

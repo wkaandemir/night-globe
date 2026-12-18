@@ -10,6 +10,11 @@ const view = (extra = {}) => ({ project: (c) => ({ x: c.x, y: c.y, f: c.f }), lo
 const names = (r) => r.map((l) => l.name);
 
 describe('pickLabels', () => {
+  it('ekran kenari: ad kutusu tasan etiket elenir (Gaziante... kesilmesin)', () => {
+    // 'Gaziantep' 9 harf: x=950 -> [956, 1019] > vw 1000; x=900 -> [906, 969] sigar; y=3 -> ust 3-7 < 0
+    const c = [city('Gaziantep', 0, 5, 950, 100), city('Sigan', 0, 4, 900, 300), city('Ust', 0, 3, 100, 3)];
+    expect(names(pickLabels(c, view()))).toEqual(['Sigan']);
+  });
   it('bos aday listesi: bos sonuc', () => {
     expect(pickLabels([], view())).toEqual([]);
   });
