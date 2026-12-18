@@ -11,4 +11,4 @@
   - Written only by the English run; there is no copy in `tr/`.
 - Language: names in this folder are English (`NAME`, `"lang":"en"` in the file). The Turkish variant is in `tr/` (`NAME_TR`, falling back to `NAME`, `"lang":"tr"`).
 - Regenerate: `node scripts/veri-hazirla.mjs` (English) or `node scripts/veri-hazirla.mjs --lang tr` (Turkish, written to `tr/`). Raw files are not stored in the repository; they are downloaded from the pinned tag. Coordinates are quantized to 0.01 degrees.
-- Sizes (English): `sehir.json` 89,384 bytes, `ulke.json` 42,032 bytes, `harita.bin` 351,575 bytes (275,091 gzip), `kara.bin` 950,042 bytes (556,422 gzip).
+- Sizes (English): `sehir.json` 89,384 bytes, `ulke.json` 42,352 bytes, `harita.bin` 351,575 bytes (275,091 gzip), `kara.bin` 950,042 bytes (556,422 gzip).

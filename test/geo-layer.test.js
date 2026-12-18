@@ -214,7 +214,7 @@ describe('createGeoLayer: etiket rengi (tek gece gorunumu)', () => {
       const { t } = await open(v);
       // tam eslesme: gece icin ucuncu golge katmani (dk >= 0 mutanti) ya da baska degisiklik yakalanir
       expect(labelCss(t)).toBe('position:absolute;inset:0;pointer-events:none;overflow:hidden;'
-        + '--eg-c:#cdcfd3;--eg-d:#8b8d92;--eg-s:0 0 2px #030304,0 0 4px rgba(3,3,4,.85);--eg-sc:0 0 3px #030304,0 0 8px rgba(3,3,4,.9)');
+        + '--eg-c:#cdcfd3;--eg-d:#8b8d92;--eg-s:0 0 2px #030304,0 0 4px rgba(3,3,4,.85);--eg-sc:0 0 2px #030304,0 0 4px #030304,0 0 10px rgba(3,3,4,.95)');
       t.layer.dispose();
     }
   });

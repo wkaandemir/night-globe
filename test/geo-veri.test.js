@@ -157,6 +157,17 @@ describe('ulkeler birlestir', () => {
     expect(u.n).toEqual(['Cyprus']);
     expect(u.rle).toEqual([1, 1, 0, 6, 1, 1]);
   });
+  it('kiyi hucresi: merkezi bos hucre ceyrek noktalarinin cogunlugunu alir; dolu merkez korunur', () => {
+    // grid 90, hucre (0,0) merkezi (-135, 45). Ceyrek noktalar (grid 45): lon -157.5/-112.5, lat 67.5/22.5.
+    // Bati: iki ceyrek noktasini (-157.5, 67.5) ve (-157.5, 22.5) kapsar; Dogu: yalniz (-112.5, 22.5). Merkezi ikisi de kapsamaz -> Bati (2 > 1).
+    const g2 = { features: [
+      { properties: { ADM0_A3: 'WWW', NAME: 'Bati', LABEL_X: -155, LABEL_Y: 45, MIN_LABEL: 1, POP_EST: 1e3 }, geometry: kare(-170, 10, -140, 80) },
+      { properties: { ADM0_A3: 'EEE', NAME: 'Dogu', LABEL_X: -110, LABEL_Y: 20, MIN_LABEL: 2, POP_EST: 1e3 }, geometry: kare(-125, 10, -100, 30) },
+    ] };
+    const u = ulkeler(g2, { step: 0.01, grid: 90 });
+    expect(u.n).toEqual(['Bati', 'Dogu']);
+    expect(u.rle).toEqual([1, 1, 0, 7]);
+  });
   it('public/geo/ulke.json: us adi yok', () => {
     const n = JSON.parse(fs.readFileSync(new URL('../public/geo/ulke.json', import.meta.url), 'utf8')).n;
     expect(n).toContain('Cyprus');

@@ -205,8 +205,8 @@ describe('userCountryCands / parseCountries / ulke.json', () => {
     const c = parseCountries(JSON.parse(buf.toString('utf8')));
     expect(c.n.length).toBeGreaterThan(150);
     for (const ad of ['Turkey', 'France', 'Germany']) expect(c.n).toContain(ad);
-    const r = userCountryCands([{ lat: 39.9, lon: 32.8, count: 5 }, { lat: 48.8, lon: 2.3, count: 3 }, { lat: 0, lon: -30, count: 4 }], c);
-    expect(r.map((e) => e.name)).toEqual(['Turkey', 'France']); // (0, -30) Atlantik: ulke yok
+    const r = userCountryCands([{ lat: 39.9, lon: 32.8, count: 5 }, { lat: 48.8, lon: 2.3, count: 3 }, { lat: 0, lon: -20, count: 4 }], c);
+    expect(r.map((e) => e.name)).toEqual(['Turkey', 'France']); // (0, -20) Atlantik: ulke yok ((0, -30) Brezilya'nin St Peter-St Paul kayaliklarina 1 derece)
   });
   it('ulkeler (veri hatti): cokgen -> RLE izgara; kucuk ulke hucre almazsa etiket noktasi hucresi; ad NAME (tr: NAME_TR)', () => {
     const kare = (x0, y0, x1, y1) => ({ type: 'Polygon', coordinates: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]] });

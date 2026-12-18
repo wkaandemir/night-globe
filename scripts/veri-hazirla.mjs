@@ -231,6 +231,7 @@ export function sehirler(geo, { step, minPop, tier, ilMerkezi = false, ek = fals
 /**
  * Ulkeler. Ad = NAME_TR (yoksa NAME), etiket noktasi LABEL_Y/LABEL_X, oncelik MIN_LABEL (kucuk = buyuk ulke).
  * Izgara: grid derecelik esdikdortgen (satir 0 = kuzey 90), hucre merkezi cokgen icindeyse ulke no + 1 (cift-tek kurali, satir taramasi).
+ * Merkezi bos kalan kiyi hucresi yarim izgaradaki ceyrek noktalarin cogunlugunu alir.
  * Hucresi kalmayan kucuk ulke (nufus >= 1 milyon) etiket noktasinin bos hucresine yazilir. RLE: [deger, uzunluk, ...] satir satir birlesik.
  */
 export function ulkeler(geo, { step, grid, birlestir = {} }, lang = 'en') {
@@ -242,14 +243,14 @@ export function ulkeler(geo, { step, grid, birlestir = {} }, lang = 'en') {
   // birlestir {ADM0_A3: hedef}: birim listeye girmez, hucreleri hedefin numarasini alir (hedef yoksa kendisi kalir)
   const L = T.filter((u) => !(u.p.ADM0_A3 in birlestir && T.some((h) => h.p.ADM0_A3 === birlestir[u.p.ADM0_A3])));
   const no = (u) => { const h = L.findIndex((x) => x.p.ADM0_A3 === birlestir[u.p.ADM0_A3]); return u.p.ADM0_A3 in birlestir && h >= 0 ? h : L.indexOf(u); };
-  const cells = new Uint16Array(W * H);
-  T.forEach((u) => {
-    const i = no(u);
+  const cells = new Uint16Array(W * H), ince = new Uint16Array(4 * W * H);
+  // Tarama: g derece izgarada hucre merkezi cokgen icindeyse no + 1 yaz; yazilan hucre sayisini dondurur.
+  const tara = (u, i, arr, g, w, h) => {
     const polys = u.g.type === 'Polygon' ? [u.g.coordinates] : u.g.type === 'MultiPolygon' ? u.g.coordinates : [];
     let n = 0;
     for (const rings of polys) {
-      for (let y = 0; y < H; y++) {
-        const lat = 90 - (y + 0.5) * grid, xs = [];
+      for (let y = 0; y < h; y++) {
+        const lat = 90 - (y + 0.5) * g, xs = [];
         for (const ring of rings) {
           for (let k = 0, j = ring.length - 1; k < ring.length; j = k++) {
             const [x1, y1] = ring[j], [x2, y2] = ring[k];
@@ -258,17 +259,33 @@ export function ulkeler(geo, { step, grid, birlestir = {} }, lang = 'en') {
         }
         xs.sort((a, b) => a - b);
         for (let k = 0; k + 1 < xs.length; k += 2) {
-          for (let x = Math.ceil((xs[k] + 180) / grid - 0.5); x + 0.5 <= (xs[k + 1] + 180) / grid; x++) {
-            if (x >= 0 && x < W) { cells[y * W + x] = i + 1; n++; }
+          for (let x = Math.ceil((xs[k] + 180) / g - 0.5); x + 0.5 <= (xs[k + 1] + 180) / g; x++) {
+            if (x >= 0 && x < w) { arr[y * w + x] = i + 1; n++; }
           }
         }
       }
     }
+    return n;
+  };
+  T.forEach((u) => {
+    const i = no(u);
+    const n = tara(u, i, cells, grid, W, H);
+    tara(u, i, ince, grid / 2, 2 * W, 2 * H);
     if (n === 0 && (u.p.POP_EST || 0) >= 1e6) { // cok kucuk ulke (Vatikan, Monako) kiyi hucresini kapmasin
       const x = Math.min(W - 1, Math.floor((u.p.LABEL_X + 180) / grid)), y = Math.min(H - 1, Math.floor((90 - u.p.LABEL_Y) / grid));
       if (!cells[y * W + x]) cells[y * W + x] = i + 1;
     }
   });
+  // Kiyi hucresi: merkezi denizde kalan hucre, ceyrek noktalarinin (yarim izgara) cogunlugundaki ulkeyi alir
+  // (esitlikte ilk bulunan). Larnaka gibi kiyi sehri komsu ulkenin hucresine dusmesin.
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (cells[y * W + x]) continue;
+    const say = new Map();
+    for (const [dy, dx] of [[0, 0], [0, 1], [1, 0], [1, 1]]) { const v = ince[(2 * y + dy) * 2 * W + 2 * x + dx]; if (v) say.set(v, (say.get(v) || 0) + 1); }
+    let en = 0, ec = 0;
+    for (const [v, c] of say) if (c > ec) { en = v; ec = c; }
+    if (en) cells[y * W + x] = en;
+  }
   const rle = [];
   for (let i = 0; i < cells.length;) {
     let j = i;

@@ -28,7 +28,7 @@ const TXT_CSS = 'color:var(--eg-c);text-shadow:var(--eg-s)';
 const DOT_CSS = 'position:absolute;left:-1px;top:5.5px;width:3px;height:3px;border-radius:50%;background:var(--eg-d)';
 const LAYER_CSS = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
 // Tek gece gorunumu: gunduz temasi kaldirildi; renk/golge degiskenleri sabit, katman kokunde bir kez yazilir.
-const THEME_CSS = '--eg-c:#cdcfd3;--eg-d:#8b8d92;--eg-s:0 0 2px #030304,0 0 4px rgba(3,3,4,.85);--eg-sc:0 0 3px #030304,0 0 8px rgba(3,3,4,.9)';
+const THEME_CSS = '--eg-c:#cdcfd3;--eg-d:#8b8d92;--eg-s:0 0 2px #030304,0 0 4px rgba(3,3,4,.85);--eg-sc:0 0 2px #030304,0 0 4px #030304,0 0 10px rgba(3,3,4,.95)';
 
 /**
  * @param {object} o {globe, camera, el, win, frame: {c, k}, cfg (resolveGeo), getZoom, render, onError}
@@ -191,7 +191,7 @@ export function createGeoLayer({ globe, camera, el, win, frame, cfg, getZoom, re
       n.ci = e.i; next.set(e.i, n);
       if (n.name !== e.name) { n.tx.textContent = e.name; n.name = e.name; }
       const kind = cities.cands[e.i].kind === 'country' ? 'country' : 'city';
-      if (n.kind !== kind) { n.kind = kind; n.d.style.cssText = kind === 'country' ? `${LABEL_CSS};${COUNTRY_CSS}` : `${LABEL_CSS};${CITY_CSS}`; n.d.dataset.kind = kind; n.tx.style.cssText = kind === 'country' ? 'color:#6e7076;text-shadow:var(--eg-sc)' : TXT_CSS; n.tr = n.op = ''; n.shown = false; }
+      if (n.kind !== kind) { n.kind = kind; n.d.style.cssText = kind === 'country' ? `${LABEL_CSS};${COUNTRY_CSS}` : `${LABEL_CSS};${CITY_CSS}`; n.d.dataset.kind = kind; n.tx.style.cssText = kind === 'country' ? 'color:#9a9ca1;text-shadow:var(--eg-sc)' : TXT_CSS; n.tr = n.op = ''; n.shown = false; }
       const tr = kind === 'country' ? `translate(${e.x.toFixed(1)}px, ${(e.y - 7).toFixed(1)}px) translateX(-50%)` : `translate(${e.x.toFixed(1)}px, ${(e.y - 8).toFixed(1)}px)`, op = e.a.toFixed(2);
       if (n.tr !== tr) { n.d.style.transform = tr; n.tr = tr; }
       if (n.op !== op) { n.d.style.opacity = op; n.op = op; }
