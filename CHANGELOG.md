@@ -24,6 +24,7 @@ Unreleased changes on top of the last commit. The project is not published to np
 - Zoom transition: the blurry night-texture glow fades out in the first half of the exact-light crossfade, so it no longer overlaps the sharp per-user points.
 - Labels whose name box would run past the screen edge are skipped instead of drawn cut off.
 - Demo: the settings sidebar starts closed (it covered about a fifth of the map), has an opaque header so scrolled content no longer shows behind the Close button, is fully opaque, shows hex values next to color boxes (as a tooltip on line rows, so their names are not cut), dims the speed slider while auto-rotate is off, and always writes view numbers with a decimal point. The bottom hint has a backdrop and uses touch wording on touch screens.
+- Demo: the settings sidebar stays closed for returning visitors until they open it with the button (new storage key `ng-settings-open-2`); on phones a touch outside closes it without moving the globe; touch controls are at least 44 px; the closed sidebar is `inert`, so Tab skips it; the Settings and Reset buttons have a darker background; the `?perf=1` box stays visible while the sidebar is open on phones.
 - Map palette is neutral near-black; border lines are fainter.
 - The map appears later: crossfade at zoom 2.4 to 2.8 (was 2.8 to 3.4).
 - Country polygons and borders follow Natural Earth's Turkey point of view (`ne_10m_admin_0_countries_tur`, 10m instead of 50m for `ulke.json`). Some English country names change with it (for example "United States").
