@@ -126,7 +126,7 @@ export async function panelChecks(browser, base) {
         await drag(345, 422, -60, 40);
         ok(!(await isOpen(page)), 'disarida surukleme kapatmadi');
         ok((await view(page)) === v0, 'surukleme kureyi dondurdu');
-        await page.waitForTimeout(500); // Chrome kaydirmadan hemen sonraki dokunusu "kaymayi durdur" sayar, click uretmez
+        await page.waitForTimeout(2500); // Chrome kaydirmadan hemen sonraki dokunusu "kaymayi durdur" sayar, click uretmez
         // kapaninca geri gelen Reset ayni dokunusla basilmaz
         const r = await page.$eval('#reset', (b) => { const q = b.getBoundingClientRect(); b.addEventListener('click', () => { window.__resetHit = true; }); return { r: q.right, y: q.y + q.height / 2 }; });
         await page.tap('#ng-set-btn');
