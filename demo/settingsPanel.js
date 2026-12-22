@@ -92,6 +92,8 @@ body.ng-set-open #nav { left: calc(min(300px, 100vw) + 12px); }
   #ng-set label.cb { min-height: 44px; margin: 0; }
   #ng-set input[type=range], #ng-set select, #ng-set input[inputmode] { height: 44px; box-sizing: border-box; }
   #ng-set input[type=color] { width: 44px; height: 44px; }
+  #ng-set details > .row + .row { margin-top: 6px; } /* alt alta kutular birbirine degmesin */
+  #ng-set #users button { margin-top: 12px; }
 }
 `;
 
