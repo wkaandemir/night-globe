@@ -10,6 +10,8 @@ import { DEFAULTS } from '../src/math.js';
 import { MAP_STYLE, MAP_FULL_ZOOM } from '../src/geo/datamap.js';
 import { PRECISE_COLOR } from '../src/precise.js';
 
+// Eski anahtar (ng-settings-open) okunmaz: her acilista yaziliyordu, eski ziyaretcide panel hep acik geliyordu.
+const OPEN_KEY = 'ng-settings-open-2';
 const LAYERS = ['stars', 'clouds', 'cities', 'bloom', 'haze', 'glints'];
 // Harita stili alanlari: [anahtar, etiket, varsayilan renk, varsayilan alfa (cizgi) | null (dolgu)]
 const L = MAP_STYLE.lines, A = MAP_STYLE.areas;
@@ -27,9 +29,9 @@ const DEMO = { pitch: 0, zmax: 10, tilt: -8, az: -8, spin: 4 };
 
 const CSS = `
 #ng-set-btn { position: fixed; left: 12px; top: 12px; z-index: 11; font: 13px/1.3 system-ui, sans-serif;
-  color: rgba(255,240,220,.9); background: rgba(0,0,0,.6); border: 1px solid rgba(255,240,220,.35);
+  color: rgba(255,240,220,.9); background: rgba(0,0,0,.85); border: 1px solid rgba(255,240,220,.35);
   border-radius: 6px; padding: 6px 12px; cursor: pointer; }
-#ng-set-btn:hover { background: rgba(255,240,220,.15); }
+#ng-set-btn:hover { background: rgba(48,44,40,.92); }
 #ng-set { position: fixed; left: 0; top: 0; bottom: 0; z-index: 10; width: min(300px, 100vw); box-sizing: border-box;
   overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 14px; background: #08080a;
   border-right: 1px solid rgba(255,240,220,.18); font: 12px/1.3 system-ui, sans-serif; color: rgba(255,240,220,.88);
@@ -73,7 +75,24 @@ const CSS = `
 #ng-set #users input[type=range] { width: 100%; }
 #ng-set #users button { margin-top: 4px; }
 body.ng-set-open #nav { left: calc(min(300px, 100vw) + 12px); }
-@media (max-width: 700px) { body.ng-set-open #nav { display: none; } }
+@media (max-width: 700px) {
+  body.ng-set-open #nav { display: none; }
+  /* ?perf=1 kutusu panelle ayni yere duser: kutu ustte kalir, panelin ust seridi ona yer acar (stil kutuda satir ici: !important) */
+  body.ng-set-open #perfbox { z-index: 12 !important; }
+  body:has(#perfbox) #ng-set .head { height: 84px; }
+  body.ng-set-open:has(#perfbox) #ng-set-st { left: 12px; top: 62px; }
+}
+/* Dokunmatik: her denetim en az 44 px (gorunum farede siki kalir). Onay kutusunda dokunulan alan etiketin tamami. */
+@media (pointer: coarse) {
+  #ng-set-btn, #ng-set button { min-width: 44px; min-height: 44px; }
+  #ng-set .head { height: 68px; }
+  #ng-set-st { top: 27px; }
+  #ng-set summary { box-sizing: border-box; min-height: 44px; align-items: center; }
+  #ng-set .row { min-height: 44px; margin: 0; }
+  #ng-set label.cb { min-height: 44px; margin: 0; }
+  #ng-set input[type=range], #ng-set select, #ng-set input[inputmode] { height: 44px; box-sizing: border-box; }
+  #ng-set input[type=color] { width: 44px; height: 44px; }
+}
 `;
 
 /**
@@ -92,17 +111,20 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
   const box = h('aside', { id: 'ng-set', 'aria-label': 'Demo settings' });
   box.append(h('div', { class: 'head' })); // kaydirinca icerik Close dugmesinin altina girmesin (opak ust serit)
   document.body.append(box, btn, status);
+  // Kaydi burada yazma: yalniz dugme yazar (acilis, ?settings=1 ve disari dokunma kullanicinin secimi degil)
   const setOpen = (o) => {
+    if (!o && box.contains(document.activeElement)) btn.focus({ preventScroll: true }); // odak gorunmeyen panelde kalmasin
+    box.inert = !o; // kapaliyken Tab ve ekran okuyucu panele girmez
     box.classList.toggle('open', o);
     document.body.classList.toggle('ng-set-open', o); // sol alttaki ipucu + Reset panelin altinda kalmasin
     btn.setAttribute('aria-expanded', String(o));
     btn.textContent = o ? 'Close' : 'Settings';
-    store('ng-settings-open', o ? '1' : '0');
   };
-  btn.addEventListener('click', () => setOpen(!box.classList.contains('open')));
+  const isOpen = () => box.classList.contains('open');
+  btn.addEventListener('click', () => { setOpen(!isOpen()); store(OPEN_KEY, isOpen() ? '1' : '0'); });
+  closeOnOutsideTouch();
   // Acik/kapali: ?settings=1 > son secim > kapali (tasarim tur 5: acik baslayinca haritanin ~%21'ini kapatiyordu)
-  const stored = load('ng-settings-open');
-  setOpen(q.get('settings') === '1' || stored === '1');
+  setOpen(q.get('settings') === '1' || load(OPEN_KEY) === '1');
 
   const num = (k, d) => (q.has(k) && Number.isFinite(Number(q.get(k))) ? Number(q.get(k)) : d);
   let ms = {};
@@ -319,6 +341,30 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
   function flash(t) { status.textContent = t; setTimeout(() => { if (status.textContent === t) status.textContent = ''; }, 1500); }
 
   return { el: box, open: setOpen, buildConfig, buildStyle, rebuild, getEarth: () => earth };
+
+  // Telefonda (dar ya da yatay ekran) panel disina dokunma paneli kapatir. Dokunus kureye hic ulasmaz: pointerdown pencerede,
+  // yakalama asamasinda durur (kure dinleyicisi canvas'ta; pointermove/up yalniz pointerdown'u gorulen parmakta calisir).
+  // Panel parmak kalkinca kapanir; ardindan gelen mousedown/click de yutulur (o an geri gelen Reset'e basilmasin, odak dugmede kalsin).
+  function closeOnOutsideTouch() {
+    const phone = matchMedia('(max-width: 700px), (max-height: 500px)');
+    let finger = null, closedAt = -Infinity;
+    addEventListener('pointerdown', (e) => {
+      closedAt = -Infinity;
+      if (!isOpen() || e.pointerType === 'mouse' || !phone.matches) return;
+      if (box.contains(e.target) || btn.contains(e.target) || document.getElementById('nav')?.contains(e.target)) return;
+      e.stopPropagation();
+      finger = e.pointerId;
+    }, true);
+    addEventListener('pointerup', (e) => {
+      if (e.pointerId !== finger) return;
+      finger = null;
+      if (isOpen()) { setOpen(false); closedAt = performance.now(); }
+    }, true);
+    addEventListener('pointercancel', (e) => { if (e.pointerId === finger) finger = null; }, true);
+    for (const type of ['mousedown', 'click']) {
+      addEventListener(type, (e) => { if (performance.now() - closedAt < 500) { e.preventDefault(); e.stopPropagation(); } }, true);
+    }
+  }
 
   // ---- kucuk yardimcilar (DOM) ----
   function section(id, title, hint, openDef, ...kids) {
