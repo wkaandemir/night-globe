@@ -34,5 +34,6 @@ Unreleased changes on top of the last commit. The project is not published to np
 - District borders (they cluttered the map). All map data is now Natural Earth only.
 
 ### Fixed
+- Demo: the `?perf=1` frame-time box is visible again (the settings panel hid it with the old panel stack); it now sits at the top right.
 - User lights no longer disappear when the exact-light layer fails to load or gets an invalid color.
 - The exact-light layer reuses its GPU buffer instead of allocating a new one on every `setUsers`.

@@ -8,11 +8,11 @@ const f1 = (v) => (v === null ? '-' : v.toFixed(1));
 export function mountPerfBox(earth) {
   const box = document.createElement('div');
   box.id = 'perfbox';
-  box.style.cssText = 'box-sizing:border-box;width:100%;padding:6px 10px;background:rgba(0,0,0,0.55);'
+  box.style.cssText = 'position:fixed;right:12px;top:12px;z-index:9;box-sizing:border-box;padding:6px 10px;background:rgba(0,0,0,0.55);'
     + 'border:1px solid rgba(255,240,220,0.35);border-radius:6px;pointer-events:none;white-space:pre;overflow:hidden;'
     + 'font:11px/1.35 ui-monospace,Menlo,Consolas,monospace;color:rgba(255,240,220,0.9);';
   box.textContent = 'perf: measuring...';
-  (document.getElementById('panels') || document.body).appendChild(box); // sol-ust panel yiginin sonu: ustteki kutulari itmez
+  document.body.appendChild(box); // #panels'e konmaz: ayar paneli onu gizler (settingsPanel.js), kutu da gorunmezdi
   const samples = []; // [zaman, aralik]
   let last = performance.now();
   let lastShown = last;

@@ -995,6 +995,7 @@
             const wait = (ms) => new Promise((r) => setTimeout(r, ms));
             const near = (a, b, eps) => Math.abs(a - b) < eps;
 
+            // Surukleme hizi (elle): 0.25 * 0.82 / zoom derece/px, zoom <= 4 (PAN_REF_ZOOM = varsayilan kadraj 0.82, acilis zoom'u degil; src/navigation.js). zoom 0.8 -> 0.25625.
             // 4a-1) Serbest mod (varsayilan): birakinca poz KALIR; touch-action none; cursor grab.
             {
               const e = createEarth(el, { ...D3 }, { assetBase: '../textures/' });
@@ -1005,13 +1006,13 @@
               check('4a getView ilk deger = config kadraji {0, 0, 0.8}', JSON.stringify(e.getView()) === JSON.stringify({ lat: 0, lon: 0, zoom: 0.8 }), JSON.stringify(e.getView()));
               pv('pointerdown', {}, cv); pv('pointermove', { clientX: 140 }, window); pv('pointerup', { clientX: 140 }, window);
               await settle(1200);
-              const v = e.getView(), s = e.markerScreen('c'), exp = scrZ(ll(0, 10, 1.012), 0.8);
-              check('4a free: 40 px saga surukle ve birak -> poz kalir (lon -10, isaretci elle konumda < 1 px, 1.2 s sonra da)',
-                near(v.lon, -10, 1e-6) && near(v.lat, 0, 1e-6) && v.zoom === 0.8 && dist2(s, exp) < 1 && e.dragPose().yaw === 10,
+              const v = e.getView(), s = e.markerScreen('c'), exp = scrZ(ll(0, 10.25, 1.012), 0.8); // 40 * 0.25625 = 10.25
+              check('4a free: 40 px saga surukle ve birak -> poz kalir (lon -10.25, isaretci elle konumda < 1 px, 1.2 s sonra da)',
+                near(v.lon, -10.25, 1e-6) && near(v.lat, 0, 1e-6) && v.zoom === 0.8 && dist2(s, exp) < 1 && e.dragPose().yaw === 10.25,
                 `${JSON.stringify(v)} isaretci ${s.x.toFixed(2)},${s.y.toFixed(2)} elle ${exp.x.toFixed(2)},${exp.y.toFixed(2)} poz ${JSON.stringify(e.dragPose())}`);
-              // Sureklilik: ikinci surukleme birikir (10 px daha saga: 2.5 derece -> lon -12.5).
+              // Sureklilik: ikinci surukleme birikir (10 px daha saga: 2.5625 derece -> lon -12.8125).
               pv('pointerdown', {}, cv); pv('pointermove', { clientX: 110 }, window); pv('pointerup', { clientX: 110 }, window);
-              check('4a free: ikinci surukleme birikir (lon -12.5)', near(e.getView().lon, -12.5, 1e-6), JSON.stringify(e.getView()));
+              check('4a free: ikinci surukleme birikir (lon -12.8125)', near(e.getView().lon, -12.8125, 1e-6), JSON.stringify(e.getView()));
               // Pitch kiskaci: cok asagi/yukari surukle -> +-85.
               pv('pointerdown', {}, cv); pv('pointermove', { clientY: 90 + 100000 }, window); pv('pointerup', { clientY: 90 + 100000 }, window);
               const up = e.getView().lat;
@@ -1020,8 +1021,8 @@
               // Yaw sinirsiz: uzun surukleme sarar (lon (-180, 180] icinde kalir).
               e.setView({ lat: 0, lon: 0 });
               pv('pointerdown', {}, cv); pv('pointermove', { clientX: 100 - 4420 }, window); pv('pointerup', { clientX: 100 - 4420 }, window);
-              // -4420 px * 0.25 = -1105 derece yuzey sola -> lon +1105 -> 1105 - 1080 = 25
-              check('4a free: yaw sinirsiz, boylam sarilir (4420 px sola -> lon 25)', near(e.getView().lon, 25, 1e-6), JSON.stringify(e.getView()));
+              // -4420 px * 0.25625 = -1132.625 derece yuzey sola -> lon +1132.625 -> 1132.625 - 1080 = 52.625
+              check('4a free: yaw sinirsiz, boylam sarilir (4420 px sola -> lon 52.625)', near(e.getView().lon, 52.625, 1e-6), JSON.stringify(e.getView()));
               e.dispose();
             }
 
@@ -1043,10 +1044,10 @@
               const top = e.getView().zoom;
               for (let i = 0; i < 80; i++) wh(cv, { deltaY: 300 });
               check('4a wheel kiskaci: ust 4.5, alt 0.5 (config.zoomRange varsayilan; tavan 4 -> 8 -> 4.5)', top === 4.5 && e.getView().zoom === 0.5, `${top} ${e.getView().zoom}`);
-              // Yaklasinca surukleme yavaslar: zoom 4'te 40 px = 40 * 0.25 * 0.8 / 4 = 2 derece.
+              // Yaklasinca surukleme yavaslar: zoom 4'te 40 px = 40 * 0.25 * 0.82 / 4 = 2.05 derece.
               e.setView({ lat: 0, lon: 0, zoom: 4 });
               pv('pointerdown', {}, cv); pv('pointermove', { clientX: 140 }, window); pv('pointerup', { clientX: 140 }, window);
-              check('4a zoom 4: 40 px surukleme 2 derece (0.25 * 0.8 / 4 * 40)', near(e.getView().lon, -2, 1e-6), JSON.stringify(e.getView()));
+              check('4a zoom 4: 40 px surukleme 2.05 derece (0.25 * 0.82 / 4 * 40)', near(e.getView().lon, -2.05, 1e-6), JSON.stringify(e.getView()));
               // Near-plane kesmesi yok: zoom 4'te kamera kureden 0.367 uzak (near 0.01); on yuz isaretcisi gorunur ve elle konumda.
               e.setView({ lat: 0, lon: 0, zoom: 4 });
               e.addMarker({ id: 'n', lat: 0, lon: 5 });
