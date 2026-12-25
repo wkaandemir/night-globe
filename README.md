@@ -6,6 +6,10 @@
 >
 > Live demo: https://wkaandemir.github.io/night-globe/
 
+Short film (17 s, with sound), showing the optional light-side rim (`layers.daylight`):
+
+https://github.com/user-attachments/assets/a07f63d1-97ca-4ded-9921-22030416c08b
+
 A three.js Earth globe with a single, fixed look: the night side of the planet. City lights appear only where you place users, with a thin atmosphere, real NASA clouds, optional city and country labels, and a near-zoom night-light patch streamed from NASA GIBS.
 
 One container, one function: `createEarth(el, config, opts)`.
