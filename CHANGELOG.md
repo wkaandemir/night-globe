@@ -39,6 +39,7 @@ Unreleased changes on top of the last commit. The project is not published to np
 ### Fixed
 - Limits on outside data, against inputs that freeze the tab or allocate huge buffers: the user light mask has a total work limit (very large `count` values no longer make every point scan the whole grid; ordinary data draws exactly as before); `kara.bin` / `harita.bin` counters are checked against the file size and coordinates against their valid range, with a triangle limit when long edges are split; the `ulke.json` grid is limited to 2880 x 1440 cells (its `grid` and `rle` values are not range-checked yet, so load it only from a source you trust).
 - Demo: the unused `?wurl=` test parameter is removed (a crafted link could make the page request an image from any address).
+- Pages workflow: actions are pinned to commit SHAs, and only the deploy job has publish permission.
 - Demo: the `?perf=1` frame-time box is visible again (the settings panel hid it with the old panel stack); it now sits at the top right.
 - User lights no longer disappear when the exact-light layer fails to load or gets an invalid color.
 - The exact-light layer reuses its GPU buffer instead of allocating a new one on every `setUsers`.
