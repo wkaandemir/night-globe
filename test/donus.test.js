@@ -149,19 +149,19 @@ describe('stepRotor: ilerlet / duraklat / devam', () => {
   });
 });
 
-describe('spinFade: zoom -> hiz carpani (yalniz ilk acilista donsun)', () => {
-  it('<= 1.0 tam hiz, >= 1.4 sifir; acilis 0.76 ve ilk tekerlek tiki 0.76*e^0.2 = 0.928 tam hiz', () => {
+describe('spinFade: zoom -> hiz carpani (yakin zoomda donus durur)', () => {
+  it('<= 1.6 tam hiz, >= 2.0 sifir; acilis 0.76 ve ilk tekerlek tiki 0.76*e^0.2 = 0.928 tam hiz', () => {
     expect(spinFade(0.76)).toBe(1);
     expect(spinFade(0.76 * Math.exp(0.2))).toBe(1);
-    expect(spinFade(1.0)).toBe(1);
-    expect(spinFade(1.4)).toBe(0);
+    expect(spinFade(1.6)).toBe(1);
+    expect(spinFade(2.0)).toBe(0);
     expect(spinFade(8)).toBe(0);
   });
-  it('arada smoothstep: orta nokta 1.2 -> t = 0.5 -> 0.5; tek yonlu azalir; NaN tam hiz', () => {
-    close(spinFade(1.2), 0.5, 1e-12);
-    // 1.1: t = 0.75 -> 0.75^2 * (3 - 1.5) = 0.84375
-    close(spinFade(1.1), 0.84375, 1e-12);
-    expect(spinFade(1.3)).toBeLessThan(spinFade(1.1));
+  it('arada smoothstep: orta nokta 1.8 -> t = 0.5 -> 0.5; tek yonlu azalir; NaN tam hiz', () => {
+    close(spinFade(1.8), 0.5, 1e-12);
+    // 1.7: t = 0.75 -> 0.75^2 * (3 - 1.5) = 0.84375
+    close(spinFade(1.7), 0.84375, 1e-12);
+    expect(spinFade(1.9)).toBeLessThan(spinFade(1.7));
     expect(spinFade(NaN)).toBe(1);
   });
 });
@@ -507,7 +507,7 @@ describe('createEarth: gokyuzu kaymasi', () => {
     close(g.rotation.y, lon * 0.1 * RAD, 1e-9);
   });
 
-  it('yakin zoom: zoom 2 (>= 1.4) lon DEGISMEZ; zoom 0.76 (<= 1.0) geri donunce yeniden doner', async () => {
+  it('yakin zoom: zoom 2 (>= 2.0) lon DEGISMEZ; zoom 0.76 (<= 1.6) geri donunce yeniden doner', async () => {
     const { e, win } = await mkEarth({ autoRotate: { enabled: true, speed: 10, resumeMs: 0 } });
     e.setView({ zoom: 2 });
     const l0 = e.getView().lon;

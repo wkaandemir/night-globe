@@ -77,8 +77,9 @@
       const narrow = cw < 768;
       const nz = (0.8 * cw) / (ch / 2);
       // Tam kure: disk yaricapi 0.4 * min(W, H) (dar ekranda genislik sinirlar; limb dort yonde ekran icinde).
-      const zoom = num('zoom') ?? (full ? 0.76 * Math.min(1, cw / ch) : narrow ? nz : (num('r') ?? 1.0627) * 2);
-      const offset = full ? { x: 0, y: 0 }
+      const hero = q.get('frame') === 'hero'; // giris kadraji: kure ekrandan tasar, sol (dar ekranda ust) yazi icin bos
+      const zoom = num('zoom') ?? (hero ? (narrow ? 2.1 * cw / ch : 1.5) : full ? 0.76 * Math.min(1, cw / ch) : narrow ? nz : (num('r') ?? 1.0627) * 2);
+      const offset = hero ? (narrow ? { x: 0, y: 0.25 } : { x: -0.02, y: 0.3 }) : full ? { x: 0, y: 0 }
         : narrow ? { x: (num('cx') ?? 0.62) - 0.5, y: (num('cy') ?? 0.8) - 0.5 }
         : { x: (num('cx') ?? 0.9306) - 0.5, y: (num('cy') ?? 1.2893) - 0.5 };
 
@@ -98,7 +99,7 @@
       // Gece ornek: referans 1'deki gibi sag kenarda cok hafif sicak kenar (isik azimutu sag; ?az= ile degisir).
       cfg.light = pick({ azimuth: num('az') ?? -8, elevation: num('el') });
       const layers = {};
-      for (const k of ['stars', 'clouds', 'cities', 'bloom', 'haze', 'glints']) if (q.has(k)) layers[k] = q.get(k) !== '0';
+      for (const k of ['stars', 'clouds', 'cities', 'bloom', 'haze', 'glints', 'daylight']) if (q.has(k)) layers[k] = q.get(k) !== '0';
       // Sehir adlari: kutuphane varsayilani kapali, demo da KAPALI (11-30 vitrin). ?names=1 acar.
       layers.cityNames = q.get('names') === '1';
       // Karanlik veri haritasi (yakin zoomda; kiyi + ulke + il sinirlari): kutuphane varsayilani KAPALI, demoda ACIK. ?map=0 kapatir.

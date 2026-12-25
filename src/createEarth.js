@@ -755,7 +755,8 @@ export function createEarth(el, config = {}, opts = {}) {
   globe.add(inner);
 
   const loader = new THREE.TextureLoader();
-  let cloudErr = null; // bulut dokusu hatasi (ready'de bir kez bildirilir)
+  let softErr = null; // bulut dokusu / gunduz parcasi hatasi (ready'de bir kez bildirilir)
+  const soft = (e) => { softErr = e; return null; };
   // Gece dokusu varyanti: GPU siniri + kap genisligi (mobil 2k).
   const nightVariant = nightTextureVariant(el.clientWidth, renderer.capabilities.maxTextureSize);
   const want = [
@@ -763,7 +764,8 @@ export function createEarth(el, config = {}, opts = {}) {
     loadTex(loader, base + `earth-night-${nightVariant}.jpg`, false),
     // TUR 3: NASA Blue Marble bulut dokusu (kamu mali; ASSETS.md). clouds*.png (SSS) kullanilmaz, repoda kalir.
     // Bulut dokusu yuklenemezse kure BULUTSUZ acilir: onerror bir kez (ulke.json kalibi), ready reddedilmez.
-    cfg.layers.clouds ? loadTex(loader, base + 'nasa-clouds-2048.jpg', false).catch((e) => { cloudErr = e; return null; }) : Promise.resolve(null),
+    cfg.layers.clouds ? loadTex(loader, base + 'nasa-clouds-2048.jpg', false).catch(soft) : null,
+    cfg.layers.daylight ? import('./daylight.js').catch(soft) : null, // gunes yonlu kenar: ayri tembel parca; yuklenemezse gece gorunumu kalir
   ];
 
   // Dilim 4b: kullanici isiklari. Uniform nesneleri malzemeden once kurulur; setUsers ready oncesi de calisir.
@@ -864,7 +866,7 @@ export function createEarth(el, config = {}, opts = {}) {
     return rs.map((r) => r.value);
   });
 
-  const ready = loaded.then(([dayT, nightT, cloudT]) => {
+  const ready = loaded.then(([dayT, nightT, cloudT, daylight]) => {
     if (disposed) {
       // Erken dispose: sahneye bir sey ekleme, render etme, yuklenenleri birak.
       [dayT, nightT, cloudT].forEach((t) => t?.dispose?.());
@@ -1057,12 +1059,13 @@ export function createEarth(el, config = {}, opts = {}) {
     setCameraZoom(curZoom); // gece ornek: flare gece opakligi + baslangic egimi
     disposables.push(fTex, sTex, fGeo);
 
+    try { daylight?.applyDaylight(scene, FOV); } catch (e) { soft(e); }
     resize();
     skySync();
     renderer.render(scene, camera); // ilk kare
     if (composer) composer.render();
     isReady = true;
-    if (cloudErr) geoReport(cloudErr); // bulutsuz acildi: kullaniciya bir kez bildirilir (ready yine cozulur)
+    if (softErr) geoReport(softErr); // eksik katmanla acildi: kullaniciya bir kez bildirilir (ready yine cozulur)
     geoInit();
     geoSync();
     patchSync();

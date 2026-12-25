@@ -12,7 +12,7 @@ import { PRECISE_COLOR } from '../src/precise.js';
 
 // Eski anahtar (ng-settings-open) okunmaz: her acilista yaziliyordu, eski ziyaretcide panel hep acik geliyordu.
 const OPEN_KEY = 'ng-settings-open-2';
-const LAYERS = ['stars', 'clouds', 'cities', 'bloom', 'haze', 'glints'];
+const LAYERS = ['stars', 'clouds', 'cities', 'bloom', 'haze', 'glints', 'daylight'];
 // Harita stili alanlari: [anahtar, etiket, varsayilan renk, varsayilan alfa (cizgi) | null (dolgu)]
 const L = MAP_STYLE.lines, A = MAP_STYLE.areas;
 const FILLS = [
@@ -244,7 +244,7 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
     if (Object.keys(layers).length) c.layers = layers;
     c.pitchMax = pitch.get();
     c.tilt = tilt.get();
-    c.light = { azimuth: az.get() };
+    c.light = { ...baseCfg.light, azimuth: az.get() };
     c.zoomRange = [0.5, zmax.get()];
     if (rotOn.get()) c.autoRotate = { enabled: true, speed: spin.get() };
     if (qual.get() !== 'auto') c.quality = qual.get();
