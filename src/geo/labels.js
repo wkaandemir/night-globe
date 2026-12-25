@@ -128,10 +128,12 @@ export function userCountryCands(users, countries) {
   }));
 }
 
+const MAX_GRID = 4147200; // en cok 2880 x 1440 hucre (gercek veri 720 x 360)
+
 /** ulke.json -> {n, la, lo (derece), w, h, grid, idx}. Bozuksa RangeError. */
 export function parseCountries(j) {
   const ok = j && j.v === 1 && Array.isArray(j.n) && Array.isArray(j.la) && Array.isArray(j.lo) && Array.isArray(j.rle)
-    && j.la.length === j.n.length && j.lo.length === j.n.length && j.w > 0 && j.h > 0;
+    && j.la.length === j.n.length && j.lo.length === j.n.length && Number.isInteger(j.w) && Number.isInteger(j.h) && j.w > 0 && j.h > 0 && j.w * j.h <= MAX_GRID;
   if (!ok) throw new RangeError('geo: bozuk ulke dosyasi');
   const idx = new Uint16Array(j.w * j.h), s = j.step || 0.01;
   let o = 0;

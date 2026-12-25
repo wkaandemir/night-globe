@@ -42,6 +42,7 @@ export const LINE_FADES = Object.freeze([COAST_ZOOM, COUNTRY_ZOOM, ADMIN1_ZOOM, 
 // Dolgu turlerinin gecisi (null = zeminle birlikte); gecmeyen tur kara renginde kalir.
 export const AREA_FADES = Object.freeze([null, null, URBAN_ZOOM, Object.freeze([2.6, 3.0]), MINOR_WATER_ZOOM]);
 export const AREA_R = 1.0004; // vektor zemin: kabuk ustu, cizgilerin (LINE_R) alti
+const MAX_SPLIT_IDX = 1.5e6; // splitEdges: tur basina en cok 500 bin ucgen (gercek veride en buyuk tur ~149 bin)
 export const AREA_EDGE = 2; // derece: daha uzun ucgen kenari bolunur (kure uzerinde kiris sarkmasi < 1.5e-4 R)
 
 // Kullanici stili (config.geo.mapStyle): verilmeyen her alan MAP_STYLE / varsayilan zoom. Adlandirilmis anahtar -> tur dizini.
@@ -91,6 +92,12 @@ export function mapFade(zoom, [a, b] = MAP_ZOOM) {
   return t * t * (3 - 2 * t);
 }
 
+const inRange = (max) => (v) => {
+  if (!(Math.abs(v) <= max)) throw new RangeError(`geo: koordinat aralik disi: ${v}`);
+  return v;
+};
+const lonOk = inRange(180), latOk = inRange(90);
+
 /**
  * harita.bin (NGB2, scripts/veri-hazirla.mjs haritaCizgi()) cozucu. Saf.
  * @returns {{step: number, n: number[], lon: Float64Array, lat: Float64Array, start: Uint32Array}}
@@ -115,16 +122,18 @@ export function decodeMap(buf) {
   if (!(S > 0) || K > 8) throw new RangeError('geo: bozuk harita dosyasi (baslik)');
   const n = [];
   for (let t = 0; t < K; t++) n.push(u());
-  const nl = n.reduce((a, c) => a + c, 0), start = new Uint32Array(nl + 1);
+  const nl = n.reduce((a, c) => a + c, 0);
+  if (nl * 5 > b.length - o) throw new RangeError('geo: bozuk harita dosyasi (sayac)'); // cizgi en az 5 bayt; bellek ayirmadan once
+  const start = new Uint32Array(nl + 1);
   let lon = new Float64Array(1024), lat = new Float64Array(1024), np = 0, x = 0, y = 0;
   for (let i = 0; i < nl; i++) {
     const k = u();
-    if (k < 2) throw new RangeError('geo: bozuk harita dosyasi (cizgi)');
+    if (k < 2 || k * 2 > b.length - o) throw new RangeError('geo: bozuk harita dosyasi (cizgi)');
     if (np + k > lon.length) {
       const L = Math.max(lon.length * 2, np + k), a = new Float64Array(L), c = new Float64Array(L);
       a.set(lon); c.set(lat); lon = a; lat = c;
     }
-    for (let j = 0; j < k; j++, np++) { x += z(); y += z(); lon[np] = x / S; lat[np] = y / S; }
+    for (let j = 0; j < k; j++, np++) { x += z(); y += z(); lon[np] = lonOk(x / S); lat[np] = latOk(y / S); }
     start[i + 1] = np;
   }
   if (o !== b.length) throw new RangeError('geo: bozuk harita dosyasi (fazla bayt)');
@@ -183,13 +192,15 @@ export function decodeAreas(buf) {
   };
   const z = () => { const v = u(); return v % 2 ? -(v + 1) / 2 : v / 2; };
   const S = u(), K = u();
-  if (!(S > 0) || K > 8) throw new RangeError('geo: bozuk zemin dosyasi (baslik)');
+  if (!(S > 0) || K > 5) throw new RangeError('geo: bozuk zemin dosyasi (baslik)'); // areaFrag uArea[5]
   const hdr = [];
   for (let t = 0; t < K; t++) hdr.push([u(), u()]);
+  // kose en az 2, ucgen en az 3 bayt: sayaclar bellek ayirmadan once kalan boyutla karsilastirilir
+  if (hdr.reduce((a, [nv, nt]) => a + nv * 2 + nt * 3, 0) > b.length - o) throw new RangeError('geo: bozuk zemin dosyasi (sayac)');
   let x = 0, y = 0;
   const kinds = hdr.map(([nv]) => {
     const lon = new Float64Array(nv), lat = new Float64Array(nv);
-    for (let i = 0; i < nv; i++) { x += z(); y += z(); lon[i] = x / S; lat[i] = y / S; }
+    for (let i = 0; i < nv; i++) { x += z(); y += z(); lon[i] = lonOk(x / S); lat[i] = latOk(y / S); }
     return { lon, lat, idx: null };
   });
   hdr.forEach(([nv, nt], t) => {
@@ -208,7 +219,7 @@ export function decodeAreas(buf) {
 
 /**
  * Ucgen kenar bolme (scripts/veri-hazirla.mjs kenarBol ile ayni kural): maxEdge dereceden (boylam cos(enlem) olcekli) uzun her kenar
- * ortasindan bolunur; olcut kenara bagli, komsu ucgenler ayni orta noktayi paylasir (T-kavsak yok). Saf; yeni dizi dondurur.
+ * ortasindan bolunur; MAX_SPLIT_IDX asilirsa RangeError; olcut kenara bagli, komsu ucgenler ayni orta noktayi paylasir (T-kavsak yok). Saf; yeni dizi dondurur.
  * @returns {{lon: number[], lat: number[], idx: number[]}}
  */
 export function splitEdges(k, maxEdge = AREA_EDGE) {
@@ -226,6 +237,7 @@ export function splitEdges(k, maxEdge = AREA_EDGE) {
     const N = [];
     let any = false;
     for (let i = 0; i < T.length; i += 3) {
+      if (N.length > MAX_SPLIT_IDX) throw new RangeError('geo: bozuk zemin dosyasi (ucgen siniri)');
       const a = T[i], b = T[i + 1], c = T[i + 2], ab = long(a, b), bc = long(b, c), ca = long(c, a);
       if (!ab && !bc && !ca) { N.push(a, b, c); continue; }
       any = true;

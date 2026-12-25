@@ -139,14 +139,20 @@ export function packUsers(points, cfg, project) {
 // kullanici isik maskesi. Saf. Esdikdortgen (lon -180..180, lat -90..90) W x H yogunluk:
 // D = toplam count_i * gauss(aci, s_i), s_i = sigmaDeg * (1 + 0.5 * log10(1 + count_i)). Maske = 1 - exp(-D) (0..255).
 // 0 kullanici -> maske tamamen 0 (sehir isigi yok). Satir 0 = guney (DataTexture flipY yok, uv.y = 0 guney).
+// Is siniri: yaricap count ile buyur; toplam islenen alan MASK_WORK'u asinca kalan (kucuk) noktalar yalniz kendi hucrelerini aydinlatir
+// (dev count degerleri sekmeyi dondurmasin; siradan veride sinira ulasilmaz, maske ayni kalir).
 // Tepeler: 5x5 yerel en buyuk ve D >= minPeak olan hucreler, D'ye gore azalan, en cok maxPeaks (yildiz parlamasi).
+const MASK_WORK = 1.5e7; // rx * ry toplami (~6e7 hucre)
 export function buildUserMask(points, W = 1024, H = 512, sigmaDeg = 0.7, minPeak = 6, maxPeaks = 64) {
   const D = new Float32Array(W * H), dx = 360 / W, dy = 180 / H;
+  let work = 0;
   for (const p of points) {
     if (!(p.count > 0)) continue;
     const s = sigmaDeg * (1 + 0.5 * Math.log10(1 + p.count)), k = 1 / (2 * s * s);
     const cy = (p.lat + 90) / dy - 0.5, cx = (p.lon + 180) / dx - 0.5;
-    const ry = Math.ceil((3 * s) / dy), cl = Math.max(Math.cos(p.lat * D2R), 0.05), rx = Math.min(Math.ceil((3 * s) / (dx * cl)), W >> 1);
+    const r = work < MASK_WORK ? 3 * s : 0;
+    const ry = Math.ceil(r / dy), cl = Math.max(Math.cos(p.lat * D2R), 0.05), rx = Math.min(Math.ceil(r / (dx * cl)), W >> 1);
+    work += rx * Math.min(ry, H);
     for (let y = Math.max(0, Math.floor(cy - ry)); y <= Math.min(H - 1, Math.ceil(cy + ry)); y++) {
       const ay = (y - cy) * dy, row = y * W, c2 = Math.cos(((y + 0.5) * dy - 90) * D2R);
       for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
