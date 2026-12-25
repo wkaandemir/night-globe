@@ -175,9 +175,8 @@
       reseed.disabled = true;
       ucount.disabled = true;
       applyUsers();
-      // ?wurl= yalniz test icin: agirlik dokusu adresi (hata senaryosu)
       // Kara maskesi (gunduz dokusu): kiyida denize test noktasi dusmesin. ?land=0 eski davranis.
-      window.__usersReady = import('./randomUsers.js').then((m) => (RU = m).loadWeights(q.get('wurl') ?? '../textures/earth-night-2k.jpg', q.get('land') === '0' ? null : '../textures/earth-blue-marble.jpg'))
+      window.__usersReady = import('./randomUsers.js').then((m) => (RU = m).loadWeights('../textures/earth-night-2k.jpg', q.get('land') === '0' ? null : '../textures/earth-blue-marble.jpg'))
         .then((c) => { cdf = c; gen = RU.createRandomUsers(cdf, seed); ucount.disabled = reseed.disabled = false; applyUsers(); })
         .catch((e) => {
           // Sessiz hata yok: duz dagitima dusulmez (okyanusa nokta konmaz); kaydirici kapali kalir, hata gorunur.
