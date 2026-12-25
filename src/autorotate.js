@@ -8,10 +8,10 @@ export const AUTO_ROTATE_DEFAULTS = Object.freeze({ enabled: false, speed: 4, re
 export const MAX_SPEED = 60; // derece / sn
 export const MAX_DT_S = 0.1; // kare araligi ust siniri (sekme gizliyken buyuk dt sicramasin)
 
-// Yakin zoomda otomatik donus sonsun (yalniz ilk zoom araliklarinda, ilk acilista donsun).
+// Yakin zoomda otomatik donus sonsun; tam kure ve yakin giris kadraji (zoom 1.5) doner.
 // Esikler config'e acilmaz. zoom <= SPIN_FULL_ZOOM tam hiz; SPIN_FULL_ZOOM -> SPIN_OFF_ZOOM smoothstep ile 0; >= SPIN_OFF_ZOOM donus yok.
-export const SPIN_FULL_ZOOM = 1.0;
-export const SPIN_OFF_ZOOM = 1.4;
+export const SPIN_FULL_ZOOM = 1.6;
+export const SPIN_OFF_ZOOM = 2.0;
 
 /** zoom -> otomatik donus hiz carpani [0, 1]. Sonlu olmayan zoom 1 (tam hiz) sayilir. */
 export function spinFade(zoom) {

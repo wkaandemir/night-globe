@@ -108,6 +108,45 @@ try {
     }
   }
 
+  // layers.daylight gercek WebGL'de: shader derlenir, gunes tarafi karsi taraftan parlak, zoom 3.2'de acik = kapali.
+  {
+    const ad = 'daylight: shader hatasi yok, gunes tarafi parlak, zoom 3.2 acik = kapali';
+    const pp = await browser.newPage({ viewport: { width: 600, height: 600 } });
+    const errs = [];
+    pp.on('pageerror', (e) => errs.push(e.message));
+    pp.on('console', (m) => { if (/shader error|not compiled/i.test(m.text())) errs.push(m.text()); });
+    // iki yarinin ortalama parlakligi [sol, sag]
+    const halves = async () => pp.evaluate(async (b64) => {
+      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+      const c = new OffscreenCanvas(img.width, img.height).getContext('2d');
+      c.drawImage(img, 0, 0);
+      const d = c.getImageData(0, 0, img.width, img.height).data, s = [0, 0];
+      for (let i = 0; i < d.length; i += 4) s[(i / 4) % img.width < img.width / 2 ? 0 : 1] += d[i] + d[i + 1] + d[i + 2];
+      return s.map((v) => v / (d.length / 8) / 3);
+    }, (await pp.screenshot()).toString('base64'));
+    try {
+      const near = [], side = [];
+      for (const [day, az] of [[1, 0], [1, 180], [0, 0]]) {
+        await pp.goto(`${base}/demo/index.html?daylight=${day}&az=${az}&rotate=0&users=0&names=0&stars=0&clean=1`, { timeout: 60_000 });
+        await pp.waitForFunction(() => window.__earthReady || window.__earthError, null, { timeout: 120_000, polling: 300 });
+        await pp.evaluate(() => window.__earth.setView({ lat: 39, lon: 35, zoom: 1 }));
+        await pp.waitForTimeout(400);
+        side.push(await halves());
+        if (az === 180) continue;
+        await pp.evaluate(() => window.__earth.setView({ lat: 39, lon: 35, zoom: 3.2 }));
+        await pp.waitForTimeout(2000);
+        near.push(await pp.screenshot());
+      }
+      const same = near[0].equals(near[1]);
+      const ok = errs.length === 0 && side[0][1] > side[0][0] * 1.4 && side[1][0] > side[1][1] * 1.4 && side[2][1] < side[2][0] * 1.3 && same;
+      res.push({ ad, gecti: ok, ayrinti: `sol/sag az0=${side[0].map((v) => v.toFixed(1))} az180=${side[1].map((v) => v.toFixed(1))} kapali=${side[2].map((v) => v.toFixed(1))} zoom3.2 ayni=${same} hata=${errs.length}` });
+    } catch (e) {
+      res.push({ ad, gecti: false, ayrinti: String(e.message).slice(0, 200) });
+    } finally {
+      await pp.close().catch(() => {});
+    }
+  }
+
   // demo ayar paneli: kayit, dokunma alani, disari dokunma, inert, ?perf=1 kutusu
   res.push(...await panelChecks(browser, base));
 

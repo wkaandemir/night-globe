@@ -5,6 +5,8 @@ Unreleased changes on top of the last commit. The project is not published to np
 ## Unreleased
 
 ### Added
+- `layers.daylight` (off by default, lazy chunk `src/daylight.js`): the blue atmosphere rim follows the light instead of circling the whole globe, with a thin sunlit sliver of ground along the bright edge; the rest of the ground, clouds and city lights keep the night look. Demo: `?daylight=1`, `?frame=hero`.
+- Auto-rotation now keeps full speed up to zoom 1.6 and stops at 2.0 (was 1.0 and 1.4), so a close framing also turns.
 - Cyprus on the dark map: no more tangle of lines. The UK bases (Akrotiri, Dhekelia) and the UN buffer zone are merged into Cyprus, so only the Northern Cyprus border remains; the one-sided province lines of the south and the unrecognized admin-1 lines are dropped (`birlestir`, `atla` in `scripts/veri-hazirla.mjs`).
 - City names: every province/state (admin-1) capital is now in the city list regardless of population (3115 -> 4169 cities; Girne, Gazimağusa, Çanakkale, Mardin and others were missing, so users there got the name of the nearest big city). Small capitals stay in the lowest tier and only show when zoomed in.
 - City names: outdated Natural Earth names fixed (Icel -> Mersin, Afyon -> Afyonkarahisar, Elâzığ -> Elazığ, Corum -> Çorum, Lemosos -> Limassol, Larnaka -> Larnaca, Ṭarābulus -> Tripoli; Turkish Haseke, İdlib, and the official Turkish abbreviations GKRY and KKTC for the two parts of Cyprus, as the full names ran into neighbouring countries; English Nabatieh, Quneitra, Mansoura; Romanian letters in Turkish names written with the Turkish alphabet: ș as ş, ț as t, ă as a, e.g. Bükreş, Galati, Braila); the duplicate Sakarya/Adapazarı point removed (`AD_DUZELT` in `scripts/veri-hazirla.mjs`).

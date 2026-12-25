@@ -155,3 +155,50 @@ describe('bulut dokusu yuklenemezse: bulutsuz acilis', () => {
     await expect(e.ready).rejects.toThrow('earth-blue-marble.jpg');
   });
 });
+
+describe('layers.daylight: tembel parca', () => {
+  it('yuklenince zemin yamalanir, bulut aynen kalir, hata yok', async () => {
+    const errs = [];
+    const e = mkEarth({ daylight: true });
+    e.onerror = (x) => errs.push(x);
+    await e.ready;
+    const u = earthMesh(e).material.uniforms.uDay;
+    expect(u).toBeTruthy();
+    expect(cloudMesh(e).material.uniforms.uDay).toBeUndefined();
+    expect(earthMesh(e).material.fragmentShader).toContain('uniform float uDay;');
+    expect(errs).toEqual([]);
+  });
+  it('kapaliyken shader yamalanmaz', async () => {
+    const e = mkEarth();
+    await e.ready;
+    expect(earthMesh(e).material.uniforms.uDay).toBeUndefined();
+    expect(earthMesh(e).material.fragmentShader).not.toContain('uDay');
+  });
+  it('yuklenemezse: ready cozulur, gece gorunumu kalir, onerror TAM 1 kez', async () => {
+    vi.doMock('../src/daylight.js', () => { throw new Error('chunk 404'); });
+    vi.resetModules();
+    try {
+      const errs = [];
+      const e = mkEarth({ daylight: true });
+      e.onerror = (x) => errs.push(x);
+      await e.ready;
+      await settle();
+      expect(earthMesh(e)).toBeTruthy();
+      expect(earthMesh(e).material.uniforms.uDay).toBeUndefined();
+      expect(errs.length).toBe(1);
+    } finally { vi.doUnmock('../src/daylight.js'); }
+  });
+  it('yama hata verirse: ready cozulur, onerror TAM 1 kez', async () => {
+    vi.doMock('../src/daylight.js', () => ({ applyDaylight: () => { throw new Error('anchor'); } }));
+    vi.resetModules();
+    try {
+      const errs = [];
+      const e = mkEarth({ daylight: true });
+      e.onerror = (x) => errs.push(x);
+      await e.ready;
+      await settle();
+      expect(errs.length).toBe(1);
+      expect(errs[0].message).toContain('anchor');
+    } finally { vi.doUnmock('../src/daylight.js'); }
+  });
+});
