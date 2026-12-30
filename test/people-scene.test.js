@@ -545,6 +545,31 @@ describe('screens', () => {
   });
 });
 describe('a globe that stops early', () => {
+  it('keeps its cities closed in the country view and opens them on the way in, on every screen', () => {
+    const low = [
+      { width: 844, height: 390 },
+      { width: 667, height: 375 },
+    ];
+    const cities = citiesOf([['istanbul', 41.01, 28.98]]).map((city) => ({ ...city, count: 24 }));
+    for (const maxZoom of [8, 10, 16, 40])
+      for (const size of [...SCREENS, ...low]) {
+        const stage = new Stage(size, cities);
+        stage.scene = new MapScene({ region: REGION, maxZoom });
+        stage.scene.setSize(size, Math.max(200, size.height - 140));
+        stage.scene.setCities(cities);
+        stage.scene.setPeople('istanbul', peopleOf('istanbul', 24), 24);
+        stage.view = stage.countryView();
+        stage.settle();
+        const node = stage.scene.city('istanbul');
+        expect(node.spread).toBe(0);
+        stage.enter('istanbul');
+        expect(node.zoom).toBeLessThanOrEqual(maxZoom);
+        expect(node.zoom).toBeGreaterThan(stage.scene.countryZoom * 1.4);
+        expect(node.spread).toBe(1);
+        // A phone on its side has room for a part of them, not for one alone.
+        expect(stage.faces('istanbul').length).toBeGreaterThanOrEqual(8);
+      }
+  });
   it('still gives the people of a small city room of their own', () => {
     const cities = citiesOf([['istanbul', 41.01, 28.98]]).map((city) => ({ ...city, count: 20 }));
     const shown = (maxZoom) => {

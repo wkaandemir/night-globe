@@ -90,6 +90,7 @@ export class MapScene {
         ox: 0,
         oy: 0,
         zoom: 16,
+        opens: 8,
         radiusKm: 0,
         nodes: [],
         /** Members and lights with a seat, once its people are known. */
@@ -202,7 +203,9 @@ export class MapScene {
   scaleCity(node) {
     node.radiusKm = this.plan(node).radiusKm;
     const km = cityScale(node.radiusKm, this.size.width, this.freeHeight, this.stretch);
-    node.zoom = zoomForScale(km, this.size.height);
+    node.zoom = Math.min(this.maxZoom, zoomForScale(km, this.size.height));
+    // The people leave the cluster on the way in, never in the country view itself.
+    node.opens = clamp(this.countryZoom * 1.15, node.zoom * 0.5, node.zoom * 0.8);
   }
   pushApart() {
     const perDegree = 111.2 / this.countryKm;
@@ -248,7 +251,7 @@ export class MapScene {
     const ordered = current ? [current, ...this.cities.filter((node) => node !== current)] : this.cities;
     for (const node of ordered) {
       const point = project(node.city.lat, node.city.lon);
-      const want = node.loaded ? smooth(node.zoom * 0.5, node.zoom * 0.86, zoom) : 0;
+      const want = node.loaded ? smooth(node.opens, node.zoom * 0.86, zoom) : 0;
       const before = node.spread;
       node.spread = reducedMotion || want < before ? want : Math.min(want, before + dt / 550);
       if (node.spread < want) moving = true;

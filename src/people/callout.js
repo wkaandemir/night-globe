@@ -11,7 +11,7 @@ const NAME_GAP = 4;
 const PUSH_PX = 8;
 const STYLE_ID = 'ng-people-style';
 const CSS = `
-.ng-people{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none;color:#fff}
+.ng-people{position:absolute;inset:0;overflow:hidden;pointer-events:none;color:#fff}
 .ng-people:not([data-placed]){visibility:hidden}
 .ng-people-balloon{position:absolute;top:0;left:0;box-sizing:border-box;width:276px;padding:11px 12px 12px;
 border-radius:10px;background:#f4f3f0;box-shadow:0 6px 22px rgb(0 0 0/.6);color:#111216;

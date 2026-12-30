@@ -175,22 +175,25 @@ export function seatStretch(maxZoom, height) {
 }
 /**
  * Kilometres per CSS px of the country view: the whole region on a wide screen, a part of it on
- * a phone. A tall screen stays close enough for the faces, which fade below zoom 3.3, and a
- * small region leaves room for the way into its cities.
+ * a phone. A tall screen stays close enough for the faces, which fade below zoom 3.3. A low
+ * screen and a small region leave room for the way into the cities.
  */
 export function countryScale(width, height, region = null, maxZoom = 40) {
-  const widest = Math.min(1.63, kmPerPx(3.3, height));
+  const nearest = kmPerPx(maxZoom * 0.45, height);
+  const widest = Math.min(Math.max(1.63, nearest), kmPerPx(3.3, height));
   if (!region) return widest;
   const tall = (region.north - region.south) * 111.2 * 1.07;
   const wide = (region.east - region.west) * lonKm((region.north + region.south) / 2);
   const whole = Math.max(wide / width, tall / Math.max(240, height - 180));
-  return clamp(whole, Math.min(widest, kmPerPx(maxZoom * 0.45, height)), widest);
+  return clamp(whole, Math.min(widest, nearest), widest);
 }
 /** Kilometres per CSS px of a city: its people fill the free part of the screen. */
 export function cityScale(radiusKm, width, freeHeight, stretch = 1) {
   const nearest = CLOSE_KM * (stretch > 1 ? stretch : (390 / Math.max(320, width)) ** 0.35);
   // A face and its name reach past the outermost seat, above and below.
-  const room = Math.max(180, Math.min(width, (freeHeight - 80) * 1.05));
+  // On its side a phone has no height for that: there the outer people wait past the edge.
+  const least = clamp(width * 0.42, 180, 350);
+  const room = Math.max(least, Math.min(width, (freeHeight - 80) * 1.05));
   return clamp((2.1 * radiusKm) / room, nearest, 0.16 * stretch);
 }
 const lonKm = (lat) => 111.3 * Math.max(0.2, Math.cos((lat * Math.PI) / 180));

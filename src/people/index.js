@@ -92,7 +92,7 @@ export function readCities(cities) {
  *   labels   {you, seePeople}; locale: how the numbers are written
  *   insets   {country, city}: {top, bottom, left?, right?} px under the bars of the page
  *   home     (size) => {lat, lon, zoom} of the world view; without it the view of the config
- *   spin     true: the globe turns while the whole world is in sight
+ *   spin     true, or a function that says so: the globe turns while the whole world is in sight
  *   loadPhoto (url) => Promise<url>, onChange ({level, city, person}), reducedMotion
  */
 export function createPeopleMap(earth, el, options = {}) {
@@ -117,7 +117,7 @@ export function createPeopleMap(earth, el, options = {}) {
     onLand: options.onLand,
     insets: { ...INSETS, ...options.insets },
     home: options.home ?? (() => home),
-    spin: options.spin ?? false,
+    spin: options.spin,
     reducedMotion: options.reducedMotion ?? win.matchMedia('(prefers-reduced-motion: reduce)').matches,
     loadPhoto: options.loadPhoto,
     you: labels.you,

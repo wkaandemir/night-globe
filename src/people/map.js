@@ -393,9 +393,8 @@ export function createMap(options) {
         y <= told.under + NAME.height));
   // ---------------------------------------------------------------- levels
   function spin() {
-    globe.setAutoRotate({
-      enabled: !!options.spin && !reducedMotion && !paused && mode === 'world',
-    });
+    const wanted = typeof options.spin === 'function' ? options.spin() : !!options.spin;
+    globe.setAutoRotate({ enabled: wanted && !reducedMotion && !paused && mode === 'world' });
   }
   const isOpen = (node) => node.city.says !== null;
   function setMode(next, key, ask = null) {
@@ -509,7 +508,7 @@ export function createMap(options) {
     const here = mode === 'city' ? scene.city(cityKey) : null;
     if (here) {
       const away = distanceKm(here.city, place);
-      if (view.zoom >= here.zoom * 0.5 && away <= Math.max(45 * scene.stretch, here.radiusKm * 2.2)) {
+      if (view.zoom >= here.opens && away <= Math.max(45 * scene.stretch, here.radiusKm * 2.2)) {
         if (!quiet) setPerson(personInMiddle(view));
         return;
       }
@@ -518,7 +517,7 @@ export function createMap(options) {
     if (
       close &&
       close.node !== here &&
-      view.zoom > close.node.zoom * 0.62 &&
+      view.zoom > Math.max(close.node.zoom * 0.62, close.node.opens) &&
       close.km < Math.max(24 * scene.stretch, close.node.radiusKm * 1.3)
     ) {
       setMode('city', close.node.city.key);
@@ -802,7 +801,7 @@ export function createMap(options) {
     // On the way somewhere (back from a city) the zoom to keep is where the flight ends.
     const from = move ? move.target() : globe.getView();
     // Closer than that the faces of the city are already on the way to their seats.
-    const closest = Math.min(scene.countryZoom * 1.6, scene.city(key).zoom * 0.5);
+    const closest = Math.min(scene.countryZoom * 1.6, scene.city(key).opens);
     const zoom = clamp(from.zoom, scene.countryZoom, Math.max(scene.countryZoom, closest));
     setMode('country', key);
     fly(countryView(key, zoom), move ? undefined : STEP_MS);
