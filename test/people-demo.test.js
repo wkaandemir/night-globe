@@ -35,8 +35,9 @@ describe('the made-up people of the demo', () => {
   });
   it('a beard only comes with a name for it', () => {
     const beards = (bearded) =>
-      Array.from({ length: 40 }, (_, seed) => decodeURIComponent(drawFace(mulberry32(seed), undefined, bearded)))
-        .filter((svg) => svg.includes('M31 46')).length;
+      Array.from({ length: 40 }, (_, seed) =>
+        decodeURIComponent(drawFace(mulberry32(seed), undefined, bearded)),
+      ).filter((svg) => svg.includes('M31 46')).length;
     expect(beards(false)).toBe(0);
     expect(beards(true)).toBeGreaterThan(5);
   });
