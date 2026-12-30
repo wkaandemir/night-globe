@@ -85,7 +85,6 @@ const frame = (more = {}) => ({
   selectedCityKey: 'a',
   selectedPersonId: null,
   fadeTop: [52, 112],
-  floor: 844,
   ...more,
 });
 const wrote = (drawn, text) => drawn.some(({ calls }) => calls.includes(`fillText ${text}`));
@@ -278,17 +277,14 @@ describe('createMapPainter', () => {
     expect(drawn).toHaveLength(0);
     expect(setTransform).not.toHaveBeenCalled();
   });
-  it('draws no face, name or light that would reach the cards', () => {
+  it('draws a face with its name down to the edge: a bar of the page only covers it', () => {
     const { doc } = fakeDoc();
     const painter = createMapPainter({ font: 'Geist', onPhoto: vi.fn(), doc });
     const { ctx, drawn } = fakeContext();
     // The face stands at y 400; its name ends a little below 440.
-    painter.paint(ctx, sceneOf([face('1')]), frame({ floor: 500 }));
+    painter.paint(ctx, sceneOf([face('1')]), frame({ size: { width: 390, height: 442 } }));
     expect(wrote(drawn, 'K1')).toBe(true);
-    drawn.length = 0;
-    painter.paint(ctx, sceneOf([face('1')]), frame({ floor: 420 }));
-    expect(wrote(drawn, 'K1')).toBe(false);
-    expect(wrote(drawn, 'Kişi1')).toBe(false);
+    expect(wrote(drawn, 'Kişi1')).toBe(true);
   });
   it('writes no half names around the box of the page and the whole name', () => {
     const { doc } = fakeDoc();
@@ -331,7 +327,7 @@ describe('createMapPainter', () => {
     expect(last.drawn.some(({ calls }) => calls.includes(`drawImage ${images[0]}`))).toBe(true);
     expect(images).toHaveLength(1);
   });
-  it('keeps the photos of visible faces when their invitations are sent', () => {
+  it('keeps the photos of visible faces when the list of people comes again', () => {
     const { doc, images } = fakeDoc();
     const painter = createMapPainter({ font: 'Geist', onPhoto: vi.fn(), doc });
     const scene = sceneOf([face('1', 'u1'), face('2', 'u2')]);
@@ -339,9 +335,9 @@ describe('createMapPainter', () => {
     for (const image of images) image.onload?.();
     painter.paint(fakeContext().ctx, scene, frame({ now: 2000 }));
     painter.paint(fakeContext().ctx, scene, frame({ now: 2200 }));
-    for (const node of scene.visible) node.person = { ...node.person, sent: true };
+    for (const node of scene.visible) node.face = { ...node.face };
     const after = fakeContext();
-    // A slow frame: the new rims must come anyway.
+    // A slow frame: nothing may have to be drawn again.
     let clock = 0;
     vi.stubGlobal('performance', { now: () => (clock += 10) });
     expect(painter.paint(after.ctx, scene, frame({ now: 2216 }))).toBe(false);

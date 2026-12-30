@@ -221,7 +221,11 @@ class FakeGlobe {
     this.render();
   }
   setAutoRotate({ enabled }) {
-    if (enabled !== undefined) this.spinning = enabled;
+    if (typeof enabled !== 'boolean') throw new TypeError('not a boolean');
+    this.spinning = enabled;
+  }
+  getAutoRotate() {
+    return { enabled: this.spinning };
   }
   render() {
     this.scene.onAfterRender();

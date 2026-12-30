@@ -17,6 +17,11 @@ const INSETS = {
   country: { top: 64, bottom: 56 },
   city: { top: 64, bottom: 56 },
 };
+const insetsOf = (given) => ({
+  country: { ...INSETS.country, ...given?.country },
+  city: { ...INSETS.city, ...given?.city },
+});
+const within = (value, limit) => Number.isFinite(value) && Math.abs(value) <= limit;
 const text = (value) => (typeof value === 'string' && value.trim()) || null;
 
 /** "Ada Lovelace" -> "AL". */
@@ -30,16 +35,16 @@ export function initialsOf(name) {
 export function readCities(cities) {
   if (!Array.isArray(cities)) throw new TypeError('people: cities must be an array');
   const keys = new Set();
+  const ids = new Set();
   return cities.map((city) => {
     const { name, lat, lon, people } = city ?? {};
     if (!text(name)) throw new TypeError('people: a city needs a name');
-    if (!(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180))
+    if (!within(lat, 90) || !within(lon, 180))
       throw new RangeError(`people: ${name} needs lat -90..90 and lon -180..180`);
     if (!Array.isArray(people)) throw new TypeError(`people: ${name} needs a list of people`);
     const key = String(city.key ?? name);
     if (keys.has(key)) throw new RangeError(`people: two cities with the key ${key}`);
     keys.add(key);
-    const ids = new Set();
     const members = people.map((person) => {
       const id = String(person?.id ?? '');
       if (!id || ids.has(id)) throw new RangeError(`people: everybody in ${name} needs an id of their own`);
@@ -90,9 +95,10 @@ export function readCities(cities) {
  *   onLand   ({lat, lon}) => boolean, see `loadLand`: nobody sits in the sea
  *   actions  (person, city) => [{label, main?, onClick}]: buttons of a person's balloon
  *   labels   {you, seePeople}; locale: how the numbers are written
- *   insets   {country, city}: {top, bottom, left?, right?} px under the bars of the page
+ *   insets   {country, city}: {top, bottom, left, right} px under the bars of the page
  *   home     (size) => {lat, lon, zoom} of the world view; without it the view of the config
- *   spin     true, or a function that says so: the globe turns while the whole world is in sight
+ *   spin     true, false or a function that says so: whether the globe turns while the whole world is in
+ *            sight; without it the globe does there what its own `autoRotate` says
  *   loadPhoto (url) => Promise<url>, onChange ({level, city, person}), reducedMotion
  */
 export function createPeopleMap(earth, el, options = {}) {
@@ -101,21 +107,26 @@ export function createPeopleMap(earth, el, options = {}) {
     throw new RangeError(`people: the globe needs zoomRange up to ${LEAST_MAX_ZOOM} or more`);
   if (config.geoScale !== 1 || config.offset.x !== 0 || config.offset.y !== 0)
     throw new RangeError('people: the globe needs geoScale 1 and no offset');
+  const { region } = options;
+  if (region && ![region.south, region.north, region.west, region.east].every(Number.isFinite))
+    throw new TypeError('people: region needs south, north, west and east');
+  // Before anything is on the page: wrong input must not leave half a map behind.
+  let cities = readCities(options.cities ?? []);
   const labels = { ...LABELS, ...options.labels };
   const win = el.ownerDocument.defaultView;
-  let cities = [];
   let personId = null;
   let callout = null;
   let ready = false;
+  let dead = false;
   const home = { lat: config.center.lat, lon: config.center.lon, zoom: config.zoom };
   const cityOf = (key) => cities.find((city) => city.key === key) ?? null;
 
   const map = createMap({
     globe: earth,
     host: el,
-    region: options.region,
+    region,
     onLand: options.onLand,
-    insets: { ...INSETS, ...options.insets },
+    insets: insetsOf(options.insets),
     home: options.home ?? (() => home),
     spin: options.spin,
     reducedMotion: options.reducedMotion ?? win.matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -165,29 +176,38 @@ export function createPeopleMap(earth, el, options = {}) {
       person: person?.source ?? null,
     });
   }
-  function setCities(next) {
-    cities = readCities(next);
+  function fill() {
     map.setCities(cities);
     for (const { key, members } of cities) map.setPeople(key, members, members.length);
-    changed();
   }
+  /** After `destroy` the globe is the caller's again: a late answer of the page changes nothing. */
+  const alive =
+    (run) =>
+    (...given) => {
+      if (!dead) run(...given);
+    };
 
+  fill();
   ready = true;
-  setCities(options.cities ?? []);
   return {
     /** 'world', 'country' or 'city'. */
     level: map.mode,
-    setCities,
-    openWorld: map.openWorld,
+    setCities: alive((next) => {
+      cities = readCities(next);
+      fill();
+      changed();
+    }),
+    openWorld: alive(map.openWorld),
     /** The region with this city chosen; without a key the city nearest to its middle. */
-    openCountry: map.openCountry,
-    openCity: map.openCity,
-    selectPerson: map.selectPerson,
-    setInsets: (insets) => map.setInsets({ ...INSETS, ...insets }),
-    setLand: map.setLand,
+    openCountry: alive(map.openCountry),
+    openCity: alive(map.openCity),
+    selectPerson: alive(map.selectPerson),
+    setInsets: alive((insets) => map.setInsets(insetsOf(insets))),
+    setLand: alive(map.setLand),
     /** Stops drawing and turning, for a page that covers the globe. */
     setPaused: map.setPaused,
     destroy() {
+      dead = true;
       callout.destroy();
       map.destroy();
     },

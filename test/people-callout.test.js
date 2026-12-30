@@ -153,7 +153,7 @@ describe('the box above the chosen face', () => {
     stage.settle();
     const wrong = [];
     for (const { key } of all) {
-      stage.map.selectCity(key);
+      stage.map.openCountry(key);
       stage.settle();
       const at = places.at(-1);
       const whole =

@@ -43,7 +43,6 @@ const frame = (more = {}) => ({
   selectedCityKey: 'a',
   selectedPersonId: null,
   fadeTop: [52, 112],
-  floor: 640,
   ...more,
 });
 const ids = (scene, more = {}, recent = []) =>

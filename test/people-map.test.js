@@ -70,7 +70,7 @@ describe('the way in and out', () => {
     stage.map.openCountry('istanbul');
     stage.run(100);
     expect(stage.globe.view.zoom).toBeGreaterThan(zoom * 1.6);
-    stage.map.selectCity('ankara');
+    stage.map.openCountry('ankara');
     stage.settle();
     expect(stage.globe.view.zoom).toBeCloseTo(zoom, 2);
   });

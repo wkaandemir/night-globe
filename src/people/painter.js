@@ -11,8 +11,6 @@ const FACE_LARGE = 84;
 /** Short side of a kept photo: the largest face on a screen with two pixels per CSS px. */
 const PHOTO_PX = FACE_LARGE * 2;
 const PHOTO_MS = 180;
-/** A face and the name under it reach this far below the face (CSS px). */
-const UNDER_FACE = 20;
 /**
  * A frame makes new sprites until it is this old, but always one: on a slow phone a photo
  * alone costs about 4 ms, because the browser decodes it again for the canvas.
@@ -223,13 +221,11 @@ export function createMapPainter(options) {
   function lookOf(node) {
     const { face, person } = node;
     const old = looks.get(node);
-    const sent = person?.sent === true;
-    if (old && old.face === face && old.sent === sent) return old;
+    if (old && old.face === face) return old;
     const me = person?.me === true;
     const url = me ? null : face.photo;
     if (
       old &&
-      old.sent === sent &&
       old.me === me &&
       (old.photo?.url ?? null) === url &&
       old.face.name === face.name &&
@@ -241,7 +237,6 @@ export function createMapPainter(options) {
     const look = {
       face,
       me,
-      sent,
       photo: url ? photos.want(url, 0) : null,
       plain: [null, null],
       filled: [null, null],
@@ -266,12 +261,12 @@ export function createMapPainter(options) {
     built = true;
     return (kept[large] = sprites.add(key, make(), stamp));
   }
-  const rimOf = (look, large) => (large ? '#fff' : look.sent ? MINT : CREAM);
+  const rimOf = (large) => (large ? '#fff' : CREAM);
   /** The disc with initials; an empty one while the initials wait for their turn. */
   function plainOf(look, large, now) {
     const old = used(look.plain[large]);
     if (old) return old;
-    const rim = look.me ? null : rimOf(look, large);
+    const rim = look.me ? null : rimOf(large);
     const disc = (letters, at) =>
       build(look.plain, large, `f${large}${rim}|${letters}`, at, () =>
         faceSprite(doc, dpr, font, large, rim, letters, null),
@@ -285,7 +280,7 @@ export function createMapPainter(options) {
   function filledOf(look, photo, large, now) {
     const old = used(look.filled[large]);
     if (old) return old;
-    const rim = rimOf(look, large);
+    const rim = rimOf(large);
     return build(look.filled, large, `p${large}${rim}|${photo.url}`, now, () =>
       faceSprite(doc, dpr, font, large, rim, '', photo.image),
     );
@@ -336,10 +331,6 @@ export function createMapPainter(options) {
       let moving = false;
       const [fadeFrom, fadeTo] = frame.fadeTop;
       const { width, height } = frame.size;
-      const { floor } = frame;
-      /** 0 for what would reach the row; `low` is its lowest drawn line. */
-      // A narrow band: a wide one leaves a half-seen face standing at the row.
-      const clear = (low) => 1 - smooth(floor - 2, floor + 2, low);
       const scale = scene.clusterScale(zoom);
       const selectedId = mode === 'city' ? frame.selectedPersonId : null;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -368,8 +359,7 @@ export function createMapPainter(options) {
         }
         const { spread } = node.city;
         if (spread > 0.4 && node.alpha > 0.3) {
-          const alpha =
-            0.42 * spread * smooth(0.3, 0.8, node.alpha) * smooth(fadeFrom, fadeTo, node.y) * clear(node.y);
+          const alpha = 0.42 * spread * smooth(0.3, 0.8, node.alpha) * smooth(fadeFrom, fadeTo, node.y);
           if (alpha <= 0) continue;
           const s = node.size * 2.1;
           ctx.globalAlpha = alpha * shade;
@@ -384,7 +374,7 @@ export function createMapPainter(options) {
         if (node.alpha >= 0.6 || spread <= 0.4) continue;
         const { x, y } = node;
         if (x < -8 || y < -8 || x > width + 8 || y > height + 8) continue;
-        const alpha = (1 - node.alpha) * smooth(0.4, 0.75, spread) * shade * clear(y);
+        const alpha = (1 - node.alpha) * smooth(0.4, 0.75, spread) * shade;
         if (alpha !== last) ctx.globalAlpha = last = alpha;
         ctx.drawImage(node.person?.me ? mintDot : warmDot, x - 7.5, y - 7.5, 15, 15);
       }
@@ -392,9 +382,7 @@ export function createMapPainter(options) {
         const node = visible[i];
         const { x, y, size } = node;
         if (node.alpha < 0.02 || size < 3) continue;
-        // A face goes together with the name under it.
-        const low = y + size / 2 + UNDER_FACE;
-        const alpha = node.alpha * shade * smooth(fadeFrom, fadeTo, y) * clear(low);
+        const alpha = node.alpha * shade * smooth(fadeFrom, fadeTo, y);
         if (alpha < 0.01) continue;
         const large = selectedId !== null && node.person?.id === selectedId ? 1 : 0;
         const before = looks.get(node);
@@ -451,11 +439,7 @@ export function createMapPainter(options) {
         const y = city.y + city.cluster.down * scale * (large && mode === 'country' ? LEAD : 1) + 15;
         if (y < -10 || y > height + 20) continue;
         const alpha =
-          city.nameAlpha *
-          (1 - smooth(0.1, 0.55, city.spread)) *
-          shade *
-          smooth(fadeFrom, fadeTo, city.y) *
-          clear(y + 5);
+          city.nameAlpha * (1 - smooth(0.1, 0.55, city.spread)) * shade * smooth(fadeFrom, fadeTo, city.y);
         if (alpha < 0.01) continue;
         const name = cityNameOf(city, large);
         if (name && !isTaken(name, city.x, y)) drawText(ctx, name, city.x, y, alpha, dpr);
@@ -464,12 +448,7 @@ export function createMapPainter(options) {
         const node = visible[i];
         const { spread } = node.city;
         if (spread <= 0.6 || node.alpha <= 0.3) continue;
-        const alpha =
-          node.alpha *
-          smooth(0.6, 1, spread) *
-          shade *
-          smooth(fadeFrom, fadeTo, node.y) *
-          clear(node.y + node.size / 2 + UNDER_FACE);
+        const alpha = node.alpha * smooth(0.6, 1, spread) * shade * smooth(fadeFrom, fadeTo, node.y);
         if (alpha < 0.01) continue;
         const look = looks.get(node);
         if (!look) continue;

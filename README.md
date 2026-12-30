@@ -150,7 +150,7 @@ The label code is a separate lazy chunk (`import('./geo/layer.js')`) and is only
 Faces grouped by city, small balloons with what they say, and a large balloon for the chosen city or person. This is an optional module (`src/people/`) on top of the public API; `createEarth` does not load it.
 
 ```js
-const earth = createEarth(el, { zoomRange: [0.5, 10], layers: { dataMap: true } });
+const earth = createEarth(el, { zoomRange: [0.5, 10], pitchMax: 0, layers: { dataMap: true } });
 await earth.ready;
 
 const { createPeopleMap, loadLand } = await import('./src/people/index.js');
@@ -179,7 +179,7 @@ There are three levels, and zooming or tapping moves between them:
 - `country`: one group of faces with a name and a number per city, in the frame of `region`.
 - `city`: everybody in the city has a seat around it. The seats are spread for the eye and say nothing about where somebody lives.
 
-The globe needs a `zoomRange` that goes up to 8 or more (10 is good), `geoScale: 1`, no `offset`, `pitchMax: 0` and `drag.mode: 'free'`. A zoom range, scale or offset that does not fit throws a `RangeError`. Turn the globe's own `cityNames` off, because this layer writes the names of its cities.
+The globe needs a `zoomRange` that goes up to 8 or more (10 is good), `geoScale: 1`, no `offset`, `pitchMax: 0` and `drag.mode: 'free'`. A zoom range, scale or offset that does not fit throws a `RangeError`. The tilt cannot be checked: with another `pitchMax` the faces slide away from their places as you come closer. Turn the globe's own `cityNames` off, because this layer writes the names of its cities.
 
 | Option | Description |
 |---|---|
@@ -187,11 +187,11 @@ The globe needs a `zoomRange` that goes up to 8 or more (10 is good), `geoScale:
 | `region` | `{south, north, west, east}` of the country level. Without it, the area around the chosen city. |
 | `actions(person, city)` | Buttons in the balloon of a person: `[{label, main?, onClick}]`. |
 | `labels`, `locale` | `{you, seePeople}` texts, and how numbers are written. |
-| `insets` | `{country, city}`, each `{top, bottom, left?, right?}` in px: room for the bars of your page. |
-| `home(size)`, `spin` | View of the world level, and whether the globe turns there. |
+| `insets` | `{country, city}`, each `{top, bottom, left, right}` in px, all optional: room for the bars of your page. The chosen city or person stands between them; other faces pass behind them. |
+| `home(size)`, `spin` | View of the world level, and whether the globe turns there: `true`, `false` or a function. Without `spin`, the globe's own `autoRotate` decides. |
 | `onLand`, `loadPhoto`, `reducedMotion`, `onChange` | Land test, photo loader (`url => Promise<url>`), motion override, and a call for every new level, city or person. |
 
-It returns `level()`, `setCities()`, `openWorld()`, `openCountry(key?)`, `openCity(key)`, `selectPerson(id)`, `setInsets()`, `setLand()`, `setPaused()` and `destroy()`. Faces are drawn on a canvas in the font of the element; the large balloon is ordinary HTML with real buttons.
+It returns `level()`, `setCities()`, `openWorld()`, `openCountry(key?)`, `openCity(key)`, `selectPerson(id)`, `setInsets()`, `setLand()`, `setPaused()` and `destroy()`. `destroy()` takes everything off the page and gives the globe its own rotation back; calls after it do nothing. Faces are drawn on a canvas in the font of the element; the large balloon is ordinary HTML with real buttons.
 
 ### Dark data map
 

@@ -32,7 +32,7 @@ const DOUBLE_PX = 24;
 const LIGHT_PX = 40;
 /**
  * What the chosen face needs around its middle to be drawn whole: the fade under the top
- * bar above it, its name below it, half of itself beside it (`map-painter`).
+ * bar above it, its name below it, half of itself beside it (`painter.js`).
  */
 const FACE_ROOM = { top: 56, bottom: 66, side: 48 };
 /** The box of the page: free ground between it and the face, and to the sides of the screen. */
@@ -69,6 +69,8 @@ export function createMap(options) {
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
   host.append(canvas);
   const ctx = canvas.getContext('2d');
+  /** What the globe did before; it gets it back in `destroy`. */
+  const before = { spins: globe.getAutoRotate().enabled, cursor: surface.style.cursor };
   const scene = new MapScene({ region, maxZoom, onLand: options.onLand });
   const painter = createMapPainter({
     font,
@@ -393,8 +395,8 @@ export function createMap(options) {
         y <= told.under + NAME.height));
   // ---------------------------------------------------------------- levels
   function spin() {
-    const wanted = typeof options.spin === 'function' ? options.spin() : !!options.spin;
-    globe.setAutoRotate({ enabled: wanted && !reducedMotion && !paused && mode === 'world' });
+    const wanted = typeof options.spin === 'function' ? options.spin() : (options.spin ?? before.spins);
+    globe.setAutoRotate({ enabled: Boolean(wanted) && !reducedMotion && !paused && mode === 'world' });
   }
   const isOpen = (node) => node.city.says !== null;
   function setMode(next, key, ask = null) {
@@ -552,7 +554,6 @@ export function createMap(options) {
       selectedCityKey: cityKey,
       selectedPersonId: personId,
       fadeTop: [top - 6, top + 54],
-      floor: size.height - bottom,
     };
     moving = scene.step({
       now,
@@ -578,7 +579,7 @@ export function createMap(options) {
     if (painter.paint(ctx, scene, frame)) moving = true;
     if (mode === 'world') balloons.clear();
     else {
-      if (balloons.update(scene, frame, frame.floor)) moving = true;
+      if (balloons.update(scene, frame, size.height - bottom)) moving = true;
       balloons.paint(ctx);
     }
     empty = view.zoom <= FACES_FROM;
@@ -792,20 +793,6 @@ export function createMap(options) {
     setPerson(id);
     fly(personView(cityKey, id, globe.getView().zoom), move ? undefined : STEP_MS);
   }
-  function selectCity(key) {
-    if (!scene.city(key)) return;
-    if (mode !== 'country') {
-      openCountry(key);
-      return;
-    }
-    // On the way somewhere (back from a city) the zoom to keep is where the flight ends.
-    const from = move ? move.target() : globe.getView();
-    // Closer than that the faces of the city are already on the way to their seats.
-    const closest = Math.min(scene.countryZoom * 1.6, scene.city(key).opens);
-    const zoom = clamp(from.zoom, scene.countryZoom, Math.max(scene.countryZoom, closest));
-    setMode('country', key);
-    fly(countryView(key, zoom), move ? undefined : STEP_MS);
-  }
   // ---------------------------------------------------------------- data
   function measure() {
     const width = host.clientWidth;
@@ -897,7 +884,6 @@ export function createMap(options) {
     openCountry: (key) => openCountry(key ?? null),
     openCity: (key, id) => openCity(key, id ?? null),
     selectPerson,
-    selectCity,
     setInsets(next) {
       insets = next;
       fit();
@@ -943,6 +929,8 @@ export function createMap(options) {
       win.removeEventListener('pointerup', onUp);
       win.removeEventListener('pointercancel', onUp);
       if (globe.scene.onAfterRender === onGlobeFrame) globe.scene.onAfterRender = afterRender;
+      globe.setAutoRotate({ enabled: before.spins });
+      surface.style.cursor = before.cursor;
       balloons.clear();
       painter.destroy();
       canvas.remove();

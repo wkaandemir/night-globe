@@ -76,6 +76,8 @@ describe('readCities', () => {
     ['no name', [{ lat: 0, lon: 0, people: [] }], 'needs a name'],
     ['a place that is not on earth', [{ name: 'X', lat: 91, lon: 0, people: [] }], 'X needs lat'],
     ['no place', [{ name: 'X', people: [] }], 'X needs lat'],
+    ['a place in words', [{ name: 'X', lat: '39.93', lon: '32.86', people: [] }], 'X needs lat'],
+    ['a place that is null', [{ name: 'X', lat: null, lon: null, people: [] }], 'X needs lat'],
     ['no people', [{ name: 'X', lat: 0, lon: 0 }], 'X needs a list'],
     [
       'a person without an id',
@@ -87,6 +89,7 @@ describe('readCities', () => {
       [{ name: 'X', lat: 0, lon: 0, people: [person(1), person(1)] }],
       'an id of their own',
     ],
+    ['the same person in two cities', [CITIES[0], { ...CITIES[0], key: 'other' }], 'an id of their own'],
     ['the same city twice', [CITIES[0], CITIES[0]], 'two cities with the key Ankara'],
   ])('refuses %s', (_, cities, message) => {
     expect(() => readCities(cities)).toThrow(message);
@@ -102,6 +105,68 @@ describe('createPeopleMap', () => {
     ['a globe beside the middle', { offset: { x: 0.2, y: 0 } }, 'offset'],
   ])('refuses %s', (_, config, message) => {
     expect(() => open({}, { config })).toThrow(message);
+  });
+
+  it.each([
+    ['a city without a place', { cities: [{ name: 'X', lat: '39.93', lon: 32.86, people: [] }] }, 'X needs'],
+    ['half a region', { region: { south: 35, north: 42 } }, 'region needs'],
+  ])('leaves nothing on the page after %s', (_, options, message) => {
+    let left;
+    const wrong = () =>
+      new MapStage({
+        maxZoom: 10,
+        open: ({ globe, host }) => {
+          globe.spinning = true;
+          left = { globe, host, surface: globe.renderer.domElement, page: host.ownerDocument.defaultView };
+          return createPeopleMap(globe, host, { cities: CITIES, region: REGION, ...options });
+        },
+      });
+    expect(wrong).toThrow(message);
+    expect(left.host.children).toEqual([]);
+    expect(left.surface.listening + left.page.listening).toBe(0);
+    expect(left.globe.scene.onAfterRender).toBe(left.globe.before);
+    expect(left.globe.spinning).toBe(true);
+  });
+
+  it('is quiet until the caller has it in hand', () => {
+    const onChange = vi.fn();
+    const stage = open({ onChange });
+    expect(onChange).not.toHaveBeenCalled();
+    stage.map.openCountry('Ankara');
+    expect(onChange).toHaveBeenLastCalledWith({ level: 'country', city: CITIES[0], person: null });
+  });
+
+  it('keeps the usual room under the bars that the caller does not name', () => {
+    const usual = open();
+    const stage = open({ insets: { city: { top: 64 } } });
+    for (const { map } of [usual, stage]) map.openCity('Ankara', 'a3');
+    expect(usual.settle() && stage.settle()).toBe(true);
+    expect(stage.globe.view).toEqual(usual.globe.view);
+    stage.map.setInsets({ country: { top: 64 } });
+    for (const { map } of [usual, stage]) map.openCountry('Ankara');
+    expect(usual.settle() && stage.settle()).toBe(true);
+    expect(stage.globe.view).toEqual(usual.globe.view);
+  });
+
+  it.each([
+    ['as the globe was', undefined, true, true],
+    ['as the globe was, standing still', undefined, false, false],
+    ['when asked to', true, false, true],
+    ['not when told not to', () => false, true, false],
+  ])('turns the world %s, and gives the globe back as it was', (_, spin, was, turns) => {
+    const stage = new MapStage({
+      maxZoom: 10,
+      open: ({ globe, host }) => {
+        globe.spinning = was;
+        return createPeopleMap(globe, host, { cities: CITIES, region: REGION, spin });
+      },
+    });
+    expect(stage.globe.spinning).toBe(turns);
+    stage.map.openCity('Ankara');
+    stage.settle();
+    expect(stage.globe.spinning).toBe(false);
+    stage.map.destroy();
+    expect(stage.globe.spinning).toBe(was);
   });
 
   it('goes from the world to a city and to a person, and says so', () => {
@@ -192,10 +257,37 @@ describe('createPeopleMap', () => {
   it('leaves nothing behind', () => {
     const stage = open();
     stage.map.openCity('Ankara');
+    stage.surface.style.cursor = 'pointer';
     stage.map.destroy();
     expect(balloon.gone).toBe(true);
     expect(stage.host.children).toEqual([]);
     expect(stage.surface.listening + stage.page.listening).toBe(0);
     expect(stage.globe.scene.onAfterRender).toBe(stage.globe.before);
+    expect(stage.surface.style.cursor).not.toBe('pointer');
+  });
+
+  it('does nothing any more after it is gone', () => {
+    const onChange = vi.fn();
+    const stage = open({ onChange });
+    stage.map.openCity('Ankara', 'a3');
+    stage.settle();
+    stage.map.destroy();
+    onChange.mockClear();
+    const { view } = stage.globe;
+    const { content } = balloon;
+    stage.map.setCities([CITIES[2]]);
+    stage.map.openCity('Berlin');
+    stage.map.openCountry();
+    stage.map.selectPerson('b1');
+    stage.map.setInsets({});
+    stage.map.setLand(() => true);
+    stage.map.setPaused(true);
+    stage.map.openWorld();
+    stage.map.destroy();
+    expect(stage.settle()).toBe(true);
+    expect(stage.globe.view).toEqual(view);
+    expect(balloon.content).toBe(content);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(stage.host.children).toEqual([]);
   });
 });
