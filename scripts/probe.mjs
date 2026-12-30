@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { panelChecks } from './probe-panel.mjs';
+import { peopleChecks } from './probe-people.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const HARD_TIMEOUT_MS = 300_000;
@@ -149,6 +150,8 @@ try {
 
   // demo ayar paneli: kayit, dokunma alani, disari dokunma, inert, ?perf=1 kutusu
   res.push(...await panelChecks(browser, base));
+  // demo "People" modu: balonlar, seviyeler, ayardan yeni kure
+  res.push(...await peopleChecks(browser, base));
 
   // Atlanan kontrol (skipped: true, ayrinti "ATLANDI: ...") fail sayilmaz ve gecti de sayilmaz: "x/y (z atlandi)", y atlananlar haric.
   let fail = 0, skipped = 0;

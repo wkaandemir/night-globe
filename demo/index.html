@@ -7,13 +7,15 @@
     <title>night-globe demo</title>
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-      #earth { width: 100vw; height: 100vh; }
+      #earth { width: 100vw; height: 100vh; font-family: system-ui, sans-serif; }
       /* Dilim 4a: gezinme ipucu + sifirla (canvas'in ustunde, jestleri canvas'a gecirmez) */
       #nav { position: fixed; left: 12px; bottom: 12px; box-sizing: border-box; max-width: calc(100% - 24px); display: flex; gap: 10px; align-items: center;
         font: 13px/1.3 system-ui, sans-serif; color: rgba(255, 240, 220, 0.8); text-shadow: 0 0 6px #000; }
       #nav button { flex: none; font: inherit; color: inherit; background: rgba(0, 0, 0, 0.85); padding: 6px 12px;
         border: 1px solid rgba(255, 240, 220, 0.35); border-radius: 6px; cursor: pointer; }
       #nav button:hover { background: rgba(48, 44, 40, 0.92); }
+      #nav button[aria-pressed=true] { background: #f4f3f0; color: #111216; text-shadow: none; }
+      #nav button:disabled { opacity: 0.5; cursor: default; }
       @media (pointer: coarse) { #nav button { min-width: 44px; min-height: 44px; } } /* dokunma alani; farede siki kalir */
       /* Tasarim tur 5: ipucu sehir adlarinin ustunde okunsun (zemin); dokunmatikte fare dili yerine dokunma dili */
       #hint { background: rgba(0, 0, 0, 0.6); padding: 5px 10px; border-radius: 6px; }
@@ -40,7 +42,7 @@
   </head>
   <body>
     <div id="earth"></div>
-    <div id="nav"><span id="hint"><span class="m">drag to rotate, scroll to zoom, double-click to fly</span><span class="t">drag to rotate, pinch to zoom, double-tap to fly</span></span><button id="reset" type="button">Reset</button></div>
+    <div id="nav"><span id="hint"><span class="m">drag to rotate, scroll to zoom, double-click to fly</span><span class="t">drag to rotate, pinch to zoom, double-tap to fly</span></span><button id="pb" type="button" aria-pressed="false">People</button><button id="reset" type="button">Reset</button></div>
     <div id="panels">
       <div id="users">
         <label for="ucount"><span>Users</span><b id="uval">0</b></label>
@@ -127,22 +129,10 @@
         window.__earthError = String(e);
         throw e;
       }
-      // Dilim 3: ornek isaretci (?overlay=0 ile kapali). Koordinatlar sehir merkezleri (yaklasik).
-      const C = {
-        istanbul: { lat: 41.01, lon: 28.98 }, kahire: { lat: 30.04, lon: 31.24 }, roma: { lat: 41.9, lon: 12.5 },
-        dubai: { lat: 25.2, lon: 55.27 },
-      };
-      // Cift ad olmasin (11-27): geo sehir adlari (Cairo, ISTANBUL...) acikken ayni sehirlerin demo isaretcileri gizli;
-      // adlar kapaliyken (?names=0 ya da onay kutusu) eklenir. window.__earth her durumda kalir.
-      const DEMO_MARKERS = [['ist', C.istanbul, 'Istanbul'], ['kah', C.kahire, 'Cairo'], ['rom', C.roma, 'Rome'], ['dub', C.dubai, 'Dubai']];
-      const syncDemoMarkers = () => {
-        const on = q.get('overlay') === '1' && !earth.getGeo().cityNames; // ornek isaretciler yalniz ?overlay=1 (vitrin: varsayilan kapali)
-        for (const [id, c, label] of DEMO_MARKERS) { if (on) earth.addMarker({ id, ...c, label }); else earth.removeMarker(id); }
-      };
-      if (q.get('overlay') !== '0') {
-        window.__earth = earth; // test/olcum kancasi; isaretciler yalniz ?overlay=1 ile eklenir
-        syncDemoMarkers();
-      }
+      if (q.get('overlay') !== '0') window.__earth = earth; // test/olcum kancasi
+      // Dilim 3: ornek isaretciler yalniz ?overlay=1 ile (demo/markers.js, lazy parca; vitrin: varsayilan kapali)
+      const syncDemoMarkers = () => { if (q.get('overlay') === '1') import('./markers.js').then((m) => m.syncMarkers(earth)).catch(console.error); };
+      syncDemoMarkers();
       // Gece ornek: kaydirici 0 - 10.000 kullanici; her kullanici nufusa agirlikli rastgele bir konuma duser
       // (demo/randomUsers.js, agirlik = NASA gece dokusu). Sabit tohum: artinca yeni nokta eklenir, azalinca son eklenenler cikar.
       // "Yeniden dagit" yeni tohum. TEST VERISI, gercek kullanici degil. Kaydirici karesel: s/1000 -> 10000 * (s/1000)^2.
@@ -191,25 +181,23 @@
       gb.addEventListener('change', () => { earth.setGeo({ dataMap: gb.checked }); gsync(); });
       gsync();
       document.getElementById('reset').addEventListener('click', () => earth.resetView());
+      // "People" dugmesi ya da ?people=1: haritada uydurma kisiler ve balonlar (demo/people.js + src/people, lazy parca).
+      let people;
+      const showPeople = () => __usersReady.then(() => import('./people.js')).then((m) => (people ??= m.createPeopleDemo(() => earth, applyUsers)).toggle()).catch(console.error);
+      document.getElementById('pb').addEventListener('click', showPeople);
+      if (q.get('people') === '1') earth.ready.then(showPeople);
       // ?perf=1: telefonda kare suresi gostergesi (son 10 sn). ?perf yokken hicbir sey eklenmez (kutu, stil, dongu, modul).
       // Kod demo/perfBox.js (+ perfStats.js): lazy parca, cekirdek gzip'e girmez.
       if (q.get('perf') === '1') import('./perfBox.js').then((m) => m.mountPerfBox(earth)).catch((e) => console.error(e));
       // Ayar kenar cubugu (sol ust "Settings"): demo/settingsPanel.js, lazy parca. ?clean=1 iken yuklenmez.
       // Acilis ayari degisince panel yeni kureyi arkada kurar; hazir olunca bu geri cagri onu demoya baglar (sayfa yenilenmez).
-      if (q.get('clean') !== '1') import('./settingsPanel.js').then((m) => m.mountSettings(earth, q, cfg, (e) => { window.__earth = earth = e; applyUsers(); gsync(); })).catch((e) => console.error(e));
+      if (q.get('clean') !== '1') import('./settingsPanel.js').then((m) => m.mountSettings(earth, q, cfg, (e) => { window.__earth = earth = e; applyUsers(); gsync(); people?.swap(); })).catch((e) => console.error(e));
       earth.ready
         .then(() => {
           window.__earthInfo = { night: earth.nightVariant, maxTex: earth.renderer.capabilities.maxTextureSize };
           console.log('earthInfo', JSON.stringify(window.__earthInfo));
-          // Hata ayiklama: ?hide=atmo|sprite ile bir katmani gizle
-          const hide = q.get('hide');
-          if (hide) {
-            earth.scene.traverse((o) => {
-              if (hide === 'atmo' && o.material?.side === 1 && o.material?.blending === 2) o.visible = false;
-              if (hide === 'sprite' && o.userData.flare) o.visible = false;
-            });
-            earth.render();
-          }
+          // Hata ayiklama: ?hide=atmo|sprite ile bir katmani gizle (demo/hideLayer.js, lazy parca)
+          if (q.has('hide')) return import('./hideLayer.js').then((m) => m.hideLayer(earth, q.get('hide')));
         })
         .then(() => requestAnimationFrame(() => { window.__earthReady = true; }))
         .catch((e) => { window.__earthError = String(e); console.error(e); });

@@ -62,7 +62,7 @@ Serve `public/textures/` at `assetBase` and `public/geo/` next to it (`textures/
 npx vite
 ```
 
-Open `http://localhost:5199/demo/index.html`. It opens with 3000 random test users (fixed seed) and city names off. Useful query parameters: `?users=<n>` (0 - 10000 random users), `?rotate=0`, `?names=1` (city and country labels), `?map=0` (turn off the dark data map, which the demo enables by default), `?zmax=<n>` (maximum zoom; the demo uses 10 instead of the library default 4.5), `?pitch=<0..1.2>` (camera tilt when zoomed in; the demo uses 0, top-down), `?land=0` (allow random test users over the sea), `?overlay=1` (sample markers), `?haze=0`, `?glints=0` (turn off the warm haze / star glints), `?patch=0` (disable the near-zoom night patch), `?daylight=1` (rim follows the light), `?el=<deg>` (light elevation), `?frame=hero` (close framing), `?perf=1` (frame-time box), `?quality=low|medium|high`.
+Open `http://localhost:5199/demo/index.html`. It opens with 3000 random test users (fixed seed) and city names off. Useful query parameters: `?users=<n>` (0 - 10000 random users), `?rotate=0`, `?names=1` (city and country labels), `?people=1` (made-up people grouped by city, same as the **People** button; see [People](#people)), `?map=0` (turn off the dark data map, which the demo enables by default), `?zmax=<n>` (maximum zoom; the demo uses 10 instead of the library default 4.5), `?pitch=<0..1.2>` (camera tilt when zoomed in; the demo uses 0, top-down), `?land=0` (allow random test users over the sea), `?overlay=1` (sample markers), `?haze=0`, `?glints=0` (turn off the warm haze / star glints), `?patch=0` (disable the near-zoom night patch), `?daylight=1` (rim follows the light), `?el=<deg>` (light elevation), `?frame=hero` (close framing), `?perf=1` (frame-time box), `?quality=low|medium|high`.
 
 **Settings sidebar.** The **Settings** button (top left) opens a sidebar for trying the options without writing code; it starts closed (so it does not cover the map) and remembers your choice when you use the button. On phones, a touch outside the sidebar also closes it; on touch screens every control is at least 44 px. Sections fold open and closed (and remember it), so it fits small screens. It also holds the test-user slider. Everything applies without a page reload: display options, the view and every `geo.mapStyle` field (colors, line strength, the zoom where the map appears, the single-light colors) change at once through the live API. Startup settings that `createEarth` reads only once (layers, night patch, `pitchMax`, `zoomRange`, tilt, light azimuth, label language) build a new globe behind the current one and swap it in at the same view when it is ready, keeping the users. Settings are kept in the URL (the map style as `?ms=<JSON>`), so **Copy link** shares them. **Copy config** gives the matching `createEarth` config to paste into your own code, and **Reset all** goes back to the demo defaults. **Labels** switches city and country names between English and Turkish (`?lang=tr`, which loads `geo/tr/`). `?settings=1` opens the sidebar on load; `?clean=1` hides it with the other panels. The sidebar is a lazy chunk (`demo/settingsPanel.js`) and is not part of the library.
 
@@ -144,6 +144,54 @@ earth.setGeo({ cityNames: false });
 ```
 
 The label code is a separate lazy chunk (`import('./geo/layer.js')`) and is only fetched when labels are enabled; make sure your bundler emits dynamic imports as separate files. If `sehir.json` or `ulke.json` fails to load, the globe keeps working and `onerror` fires once per file.
+
+### People
+
+Faces grouped by city, small balloons with what they say, and a large balloon for the chosen city or person. This is an optional module (`src/people/`) on top of the public API; `createEarth` does not load it.
+
+```js
+const earth = createEarth(el, { zoomRange: [0.5, 10], pitchMax: 0, layers: { dataMap: true } });
+await earth.ready;
+
+const { createPeopleMap, loadLand } = await import('./src/people/index.js');
+const people = createPeopleMap(earth, el, {
+  region: { south: 35.8, north: 42.2, west: 25.6, east: 45 },
+  cities: [{
+    name: 'Ankara', lat: 39.93, lon: 32.86,
+    people: [
+      { id: 'p1', name: 'Ada Kaya', photo: '/ada.jpg', about: 'Potter', says: 'Coffee on Sunday?' },
+      { id: 'p2', name: 'Can Demir' }, // no photo: initials
+    ],
+  }],
+  actions: (person) => [{ label: 'Say hello', main: true, onClick: () => console.log(person.id) }],
+  onChange: ({ level, city, person }) => {},
+});
+people.openCountry('Ankara');
+loadLand('/geo/kara.bin').then(people.setLand); // nobody sits in the sea
+
+// later
+people.destroy(); // before earth.dispose()
+```
+
+There are three levels, and zooming or tapping moves between them:
+
+- `world`: the plain globe. `setUsers` is yours to call if the lights should show the same people.
+- `country`: one group of faces with a name and a number per city, in the frame of `region`.
+- `city`: everybody in the city has a seat around it. The seats are spread for the eye and say nothing about where somebody lives.
+
+The globe needs a `zoomRange` that goes up to 8 or more (10 is good), `geoScale: 1`, no `offset`, `pitchMax: 0` and `drag.mode: 'free'`. A zoom range, scale or offset that does not fit throws a `RangeError`. The tilt cannot be checked: with another `pitchMax` the faces slide away from their places as you come closer. Turn the globe's own `cityNames` off, because this layer writes the names of its cities.
+
+| Option | Description |
+|---|---|
+| `cities` | `[{key?, name, lat, lon, people: [{id, name, photo?, initials?, about?, says?, me?}]}]`. `key` defaults to the name. Give every person an id that is unique across all cities. |
+| `region` | `{south, north, west, east}` of the country level. Without it, the area around the chosen city. |
+| `actions(person, city)` | Buttons in the balloon of a person: `[{label, main?, onClick}]`. |
+| `labels`, `locale` | `{you, seePeople}` texts, and how numbers are written. |
+| `insets` | `{country, city}`, each `{top, bottom, left, right}` in px, all optional: room for the bars of your page. The chosen city or person stands between them; other faces pass behind them. |
+| `home(size)`, `spin` | View of the world level, and whether the globe turns there: `true`, `false` or a function. Without `spin`, the globe's own `autoRotate` decides. |
+| `onLand`, `loadPhoto`, `reducedMotion`, `onChange` | Land test, photo loader (`url => Promise<url>`), motion override, and a call for every new level, city or person. |
+
+It returns `level()`, `setCities()`, `openWorld()`, `openCountry(key?)`, `openCity(key)`, `selectPerson(id)`, `setInsets()`, `setLand()`, `setPaused()` and `destroy()`. `destroy()` takes everything off the page and gives the globe its own rotation back; calls after it do nothing. Faces are drawn on a canvas in the font of the element; the large balloon is ordinary HTML with real buttons.
 
 ### Dark data map
 
