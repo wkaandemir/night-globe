@@ -69,6 +69,7 @@ const CSS = `
 #ng-set .btns { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
 #ng-set #users small { display: none; }
 #ng-set .note { font-size: 11px; opacity: .55; margin: 3px 0; }
+#ng-set .note a { color: inherit; }
 #ng-set .sub { font-size: 10.5px; opacity: .55; margin: 6px 0 1px; text-transform: uppercase; letter-spacing: .06em; }
 #ng-set .err { color: #ffb4a0; }
 #ng-set #users { background: none; border: 0; padding: 0; font: inherit; text-shadow: none; color: inherit; }
@@ -220,6 +221,13 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
       button('Copy link', () => navigator.clipboard?.writeText(location.href).then(() => flash('Link copied'))),
       button('Reset all', resetAll)),
     out));
+
+  // ---- bolum: veri kaynaklari (sokak verisinin lisansi ister: ODbL) ----
+  const source = (what, name, href) => h('div', { class: 'note' }, `${what}: `, h('a', { href, target: '_blank', rel: 'noopener' }, name));
+  box.append(section('sources', 'Map data', '', false,
+    source('City streets', '© OpenStreetMap contributors (ODbL)', 'https://www.openstreetmap.org/copyright'),
+    source('Borders, land and place names', 'Natural Earth', 'https://www.naturalearthdata.com/'),
+    source('Satellite pictures', 'NASA Earth Observatory', 'https://earthobservatory.nasa.gov/')));
 
   // ---- stil / config / URL uretimi ----
   function buildStyle() {

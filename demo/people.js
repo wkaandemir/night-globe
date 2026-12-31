@@ -7,6 +7,8 @@ import { makeCities } from './peopleData.js';
 /** The middle level shows this part of the map. */
 const REGION = { south: 35.8, north: 42.2, west: 25.6, east: 45 };
 const START = 'İstanbul';
+/** Streets are seen from about zoom 8. While People is open the globe may come this close, whatever the slider says. */
+const STREETS_MAX_ZOOM = 24;
 const HINTS = {
   world: ['click the globe to see who is there', 'tap the globe to see who is there'],
   country: ['click a city or a balloon', 'tap a city or a balloon'],
@@ -26,7 +28,7 @@ export function createPeopleDemo(getEarth, restoreUsers) {
   const hintBefore = hint.innerHTML;
   const cities = makeCities();
   const land = loadLand('../geo/kara.bin').catch((e) => console.error(e)); // without it somebody may sit in the sea
-  let map = null, earth = null, names = false;
+  let map = null, earth = null, names = false, streets = null, maxZoom = 0, onLand = null;
 
   /** What the faces need from the globe; the sidebar and the address can take it away. */
   const able = ({ config }) => config.zoomRange[1] >= LEAST_MAX_ZOOM && config.geoScale === 1 && !config.offset.x && !config.offset.y && !(Number(param('pitch')) > 0);
@@ -43,8 +45,24 @@ export function createPeopleDemo(getEarth, restoreUsers) {
     const next = open[(open.indexOf(person) + 1) % open.length];
     return [{ label: 'Next person', main: true, onClick: () => map.selectPerson(next.id) }];
   }
+  /** The city files know the shore to some metres, the map of the world to some kilometres. */
+  function seat() {
+    if (onLand || streets) map?.setLand((place) => streets?.onLand(place) ?? onLand?.(place) ?? true);
+  }
+  async function openStreets() {
+    const globe = earth, mine = map;
+    try {
+      const { createCityStreets } = await import('../src/streets/index.js');
+      if (map !== mine) return; // closed in the meantime
+      // On a phone the bar at the bottom takes the whole width: the credit stands above it.
+      const bottom = matchMedia('(max-width: 700px)').matches ? 68 : 12;
+      window.__streets = streets = createCityStreets(globe, { url: '../geo/sehir/v1/', credit: { bottom, right: 12 }, onCity: seat });
+    } catch (e) { console.error(e); } // the people work without streets
+  }
   function open() {
     earth = getEarth();
+    maxZoom = earth.config.zoomRange[1];
+    earth.config.zoomRange[1] = Math.max(maxZoom, STREETS_MAX_ZOOM); // before the people layer reads it
     names = earth.getGeo().cityNames;
     if (names) earth.setGeo({ cityNames: false }); // the people layer writes the names of its own cities
     earth.setUsers(cities.map(({ lat, lon, people }) => ({ lat, lon, count: people.length })));
@@ -57,12 +75,17 @@ export function createPeopleDemo(getEarth, restoreUsers) {
       onChange: ({ level }) => say(level),
     });
     window.__people = map; // hook for tests and measurements
-    land.then((onLand) => { if (onLand) map?.setLand(onLand); });
+    land.then((test) => { onLand = test; seat(); });
+    openStreets();
     say(map.level());
   }
   function close() {
     map.destroy();
     window.__people = map = null;
+    streets?.destroy();
+    window.__streets = streets = null;
+    earth.config.zoomRange[1] = maxZoom;
+    if (earth.getView().zoom > maxZoom) earth.setView({ zoom: maxZoom });
     for (const control of testUsers) control.disabled = Boolean(window.__usersError);
     if (names) earth.setGeo({ cityNames: true });
     earth.setAutoRotate({ enabled: param('rotate') !== '0' });

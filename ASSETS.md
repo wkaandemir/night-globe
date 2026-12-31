@@ -28,6 +28,13 @@ Notes:
   - Both formats are written by `scripts/veri-hazirla.mjs` (`haritaCizgi()`, `haritaAlan()`). Language independent: there is no copy in `tr/`.
 - Regenerate with `node scripts/veri-hazirla.mjs` (English, `public/geo/`) and `node scripts/veri-hazirla.mjs --lang tr` (Turkish, `public/geo/tr/`) (raw files are downloaded from a pinned tag and are not stored in the repository; coordinates quantized to 0.01 degrees). See [`public/geo/LISANS.md`](public/geo/LISANS.md).
 
+## City streets (`public/geo/sehir/`)
+
+- `v1/<city>.bin` and `v1/index.json` (optional module `src/streets`): © OpenStreetMap contributors, [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). See [`public/geo/sehir/LICENSE.md`](public/geo/sehir/LICENSE.md).
+- Source: vector tile package "Shortbread" of Geofabrik, made from OpenStreetMap: https://download.geofabrik.de/europe/turkey/turkey-shortbread-1.0.mbtiles (30 December 2026), for Turkey. For the other countries the world file "osm-vector" of VersaTiles, same schema, also made from OpenStreetMap: https://download.versatiles.org/osm-vector/osm-vector.20261027.versatiles (data of 19 October 2026). The packages are not stored in the repository.
+- Regenerate: see the head of `scripts/city-streets/build.mjs`.
+- Where the streets are seen, "© OpenStreetMap" has to be seen too, with a link to https://www.openstreetmap.org/copyright. The module does it by itself unless you pass `credit: false`.
+
 ## Near-zoom night tiles (NASA GIBS)
 
 Above zoom 3.5 the library requests tiles from NASA GIBS (Global Imagery Browse Services), VIIRS Black Marble, EPSG:4326, 500 m, levels 4-7, 512 px:
