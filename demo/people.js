@@ -15,6 +15,7 @@ const HINTS = {
   city: ['click a face, scroll out to leave', 'tap a face, pinch out to leave'],
 };
 const param = (name) => new URLSearchParams(location.search).get(name);
+const density = () => (param('streets') === 'simple' ? 'simple' : 'dense');
 
 /**
  * @param {() => object} getEarth the globe of now; the settings sidebar may put another one in its place
@@ -54,9 +55,7 @@ export function createPeopleDemo(getEarth, restoreUsers) {
     try {
       const { createCityStreets } = await import('../src/streets/index.js');
       if (map !== mine) return; // closed in the meantime
-      // On a phone the bar at the bottom takes the whole width: the credit stands above it.
-      const bottom = matchMedia('(max-width: 700px)').matches ? 68 : 12;
-      window.__streets = streets = createCityStreets(globe, { url: '../geo/sehir/v1/', credit: { bottom, right: 12 }, onCity: seat });
+      window.__streets = streets = createCityStreets(globe, { url: '../geo/sehir/v1/', density: density(), onCity: seat });
     } catch (e) { console.error(e); } // the people work without streets
   }
   function open() {
@@ -105,6 +104,7 @@ export function createPeopleDemo(getEarth, restoreUsers) {
     button.title = ok ? '' : `Needs a max zoom of ${LEAST_MAX_ZOOM} or more and no tilt`;
     return ok;
   }
+  addEventListener('ng-streets', () => streets?.setDensity(density())); // the sidebar has written it to the address
   // Reset means the whole world here; the globe's own flight home knows nothing of the levels.
   reset.addEventListener('click', (e) => { if (map) { e.stopImmediatePropagation(); map.openWorld(); } }, true);
 

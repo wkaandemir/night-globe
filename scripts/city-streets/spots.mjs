@@ -72,9 +72,9 @@ function nearTester(rings, reach) {
 }
 
 /**
- * @param {object} input `count`, `seed`, `center` `[x, y]` and `box` in tile units, `metre` (tile
- *   units per metre), `water` and `urban` as ring lists in tile units.
- * @returns up to `count` points `[x, y]` in tile units.
+ * @param {object} input `count`, `seed`, `center` `[x, y]` and `box`, `metre` (units per metre),
+ *   `water` and `urban` as ring lists, all in the same units.
+ * @returns up to `count` points `[x, y]`.
  */
 export function placeSpots({ count, seed, center, box, metre, water, urban }) {
   const random = randomOf(seed);

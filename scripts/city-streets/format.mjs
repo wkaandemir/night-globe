@@ -8,8 +8,8 @@
 
 /** Grid steps per degree in all parts (about 5 m). */
 export const SCALE = 20000;
-/** The coast is empty in the file: the globe takes it from the outline of the water. */
-export const LINE_KINDS = ["coast", "motorway", "primary", "secondary", "tertiary", "reserved", "rail", "waterway"];
+/** The coast is empty in the file: the globe takes it from the outline of the water. `made`: side streets that follow the blocks, not real ones. */
+export const LINE_KINDS = ["coast", "motorway", "primary", "secondary", "side", "made", "rail", "waterway"];
 /** A `pond` is water that is too small for a shoreline. */
 export const AREA_KINDS = ["land", "water", "urban", "pond"];
 

@@ -80,7 +80,7 @@ function triangulate(outer, holes) {
 /**
  * One polygon on the file grid as triangles. Simplified and rounded rings can touch or cross: the
  * union makes them clean first (it wants outer rings positive, and north is up here but down in
- * the tiles).
+ * planar.mjs).
  */
 export function triangulateAll(rings) {
   const parts = unionRings(rings.map((ring) => [...ring].reverse())).polygons.map(({ outer, holes }) =>

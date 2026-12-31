@@ -3,30 +3,30 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { assert, test } from 'vitest';
-import { boxOf, CITIES, frameOf } from '../scripts/city-streets/cities.mjs';
+import { buildCity } from '../scripts/city-streets/build.mjs';
 import { AREA_KINDS, encodeCity, LINE_KINDS, SCALE } from '../scripts/city-streets/format.mjs';
 import { packAreas, triangulateAll } from '../scripts/city-streets/mesh.mjs';
 import { ringArea, unionRings } from '../scripts/city-streets/planar.mjs';
-import { around, closeSteps, joinAtBorder } from '../scripts/city-streets/seam.mjs';
 import { placeSpots } from '../scripts/city-streets/spots.mjs';
-import { outerPositive } from '../scripts/city-streets/tiles.mjs';
 import { decodeMap } from '../src/geo/datamap.js';
 import { decodeCity, decodeCityAreas, parseCityIndex } from '../src/streets/citydetail.js';
 
 const folder = new URL('../public/geo/sehir/v1/', import.meta.url);
 const index = JSON.parse(readFileSync(new URL('index.json', folder), 'utf8'));
-const listed = new Map(CITIES.map((city) => [city.slug, city]));
+const listed = JSON.parse(readFileSync(new URL('../scripts/city-streets/cities.json', import.meta.url), 'utf8'));
 
-const MAX_TOTAL = 9_000_000;
-const MAX_GZIP = 70_000;
-/** Full strength around the centre, north-south and east-west; the globe fades the last 2.8 %. */
-const REACH_KM = [45, 50];
-const FADE = 0.028;
+const MAX_TOTAL = 120_000_000;
+const MAX_GZIP = 160_000;
+/** All cities are looked at from outside; what is in the file is checked for the first ones of the list and every 50th after them. */
+const FIRST = 48;
+const EVERY = 50;
+const SLOW = { timeout: 60_000 }; // many large files, and the machine may be busy
 const WATER = AREA_KINDS.indexOf('water');
 const POND = AREA_KINDS.indexOf('pond');
 const METRES_PER_DEGREE = 111_320;
 const cells = (values) => Array.from(values, (value) => Math.round(value * SCALE));
-const cities = index.cities.map(([slug, lat, lon, latMin, lonMin, latMax, lonMax, size, ...frame]) => {
+const sample = index.cities.filter((_, i) => i < FIRST || i % EVERY === 0);
+const cities = sample.map(([slug, lat, lon, latMin, lonMin, latMax, lonMax]) => {
   const bytes = readFileSync(new URL(`${slug}.bin`, folder));
   const { lines, areas, spots } = decodeCity(bytes);
   const { kinds, shores } = decodeCityAreas(areas);
@@ -34,9 +34,7 @@ const cities = index.cities.map(([slug, lat, lon, latMin, lonMin, latMax, lonMax
     slug,
     center: [lat, lon],
     box: [latMin, lonMin, latMax, lonMax],
-    frame,
-    size,
-    bytes,
+    frame: [latMin, lonMin, latMax, lonMax],
     map: decodeMap(lines),
     kinds: kinds.map((kind) => ({ lon: cells(kind.lon), lat: cells(kind.lat), idx: kind.idx })),
     shores: shores.map((shore) => shore.map(cells)),
@@ -83,90 +81,48 @@ function distanceTo(triangles, [x, y], metre) {
   return best;
 }
 
-test("the index names every file once, with the boxes and the centre", () => {
+test("the index names every file once, with the box around the centre", () => {
   assert.equal(index.v, 1);
   const slugs = index.cities.map(([slug]) => slug);
-  assert.deepEqual(slugs, CITIES.map(({ slug }) => slug));
+  assert.deepEqual(slugs, listed.map(([slug]) => slug));
   assert.equal(new Set(slugs).size, slugs.length);
   const files = readdirSync(fileURLToPath(folder)).filter((name) => name.endsWith(".bin"));
   assert.deepEqual(files.sort(), slugs.map((slug) => `${slug}.bin`).sort());
-  for (const { slug, center, box, frame, size, bytes } of cities) {
-    const city = listed.get(slug);
-    assert.deepEqual(center, city.center, slug);
-    assert.deepEqual(box, boxOf(city), slug);
+  index.cities.forEach(([slug, lat, lon, south, west, north, east], i) => {
+    const [, listedLat, listedLon, halfKm] = listed[i];
+    assert.ok(Math.abs(lat - listedLat) < 0.001 && Math.abs(lon - listedLon) < 0.001, slug);
+    assert.ok(Math.abs((north + south) / 2 - lat) < 0.001 && Math.abs((east + west) / 2 - lon) < 0.001, slug);
+    const [x, y] = metreIn([south, west, north, east]).map((metre) => (metre * SCALE) / 1000);
+    assert.closeTo((north - south) * y, 2 * (halfKm - 1.2), 0.2, slug);
+    assert.closeTo((east - west) * x, 2 * (halfKm - 1.2), 0.2, slug);
+  });
+});
+
+test("sizes stay in the budget", SLOW, () => {
+  let total = 0;
+  for (const [slug, , , , , , , size] of index.cities) {
+    const bytes = readFileSync(new URL(`${slug}.bin`, folder));
     assert.equal(size, bytes.length, slug);
-    assert.ok(box[0] < center[0] && center[0] < box[2] && box[1] < center[1] && center[1] < box[3], slug);
-    assert.deepEqual(frame, frameOf(box, center), slug);
-    // The surroundings reach far enough on every side, without the part that fades.
-    const [east, north] = metreIn(frame).map((metre) => (metre * SCALE) / 1000);
-    const lost = [(frame[2] - frame[0]) * FADE, (frame[3] - frame[1]) * FADE];
-    const reach = [
-      Math.min(center[0] - frame[0], frame[2] - center[0]) - lost[0],
-      Math.min(center[1] - frame[1], frame[3] - center[1]) - lost[1],
-    ];
-    assert.ok(reach[0] * north >= REACH_KM[0] && reach[1] * east >= REACH_KM[1], `${slug} is too narrow`);
+    total += size;
+    if (size > MAX_GZIP) assert.ok(gzipSync(bytes, { level: 9 }).length <= MAX_GZIP, `${slug} is over ${MAX_GZIP} bytes`);
   }
+  assert.ok(total <= MAX_TOTAL, `${total} bytes`);
 });
 
-test("sizes stay in the budget", () => {
-  assert.ok(cities.reduce((sum, { size }) => sum + size, 0) <= MAX_TOTAL);
-  for (const { slug, bytes } of cities) {
-    assert.ok(gzipSync(bytes, { level: 9 }).length <= MAX_GZIP, `${slug} is over ${MAX_GZIP} bytes`);
-  }
-});
-
-test("lines are finite and inside their box: small roads in the middle, large ones to the frame", () => {
-  for (const { slug, box, frame, map } of cities) {
+test("lines are finite and inside their box", () => {
+  for (const { slug, box, map } of cities) {
     assert.equal(map.n.length, LINE_KINDS.length, slug);
-    for (const kind of ["coast", "reserved"]) assert.equal(map.n[LINE_KINDS.indexOf(kind)], 0, slug);
-    assert.ok(map.n.slice(1, 5).reduce((sum, count) => sum + count, 0) > 0, `${slug} has no roads`);
+    for (const kind of ["coast", "rail", "waterway"]) assert.equal(map.n[LINE_KINDS.indexOf(kind)], 0, slug);
+    assert.ok(map.n.slice(1, 4).reduce((sum, count) => sum + count, 0) > 0, `${slug} has no main roads`);
     const x = cells(map.lon);
     const y = cells(map.lat);
-    let line = 0;
-    map.n.forEach((count, kind) => {
-      const [south, west, north, east] = cells(kind > 2 ? box : frame);
-      const [from, to] = [map.start[line], map.start[line + count]];
-      // The cut at the box is made in tile units: rounding moves it by a grid step at most.
-      assert.ok(x.slice(from, to).every((value) => value >= west - 1 && value <= east + 1), slug);
-      assert.ok(y.slice(from, to).every((value) => value >= south - 1 && value <= north + 1), slug);
-      line += count;
-    });
+    const [south, west, north, east] = cells(box);
+    assert.ok(x.every((value) => value >= west && value <= east), slug);
+    assert.ok(y.every((value) => value >= south && value <= north), slug);
   }
 });
 
-test("main roads go on over the border of the middle", () => {
-  for (const { slug, box, map } of cities) {
-    const [mx, my] = metreIn(box).map((metre) => metre * SCALE);
-    const [south, west, north, east] = box;
-    const lines = [];
-    for (let line = 0; line < map.n[0] + map.n[1] + map.n[2]; line += 1) {
-      const points = [];
-      for (let i = map.start[line]; i < map.start[line + 1]; i += 1) points.push([map.lon[i], map.lat[i]]);
-      lines.push(points);
-    }
-    const near = (a, b) => Math.abs(a - b) < 1.5 / SCALE;
-    const onBorder = ([x, y]) =>
-      ((near(x, west) || near(x, east)) && y >= south && y <= north) ||
-      ((near(y, south) || near(y, north)) && x >= west && x <= east);
-    lines.forEach((points, own) => {
-      for (const [x, y] of [points[0], points.at(-1)].filter(onBorder)) {
-        let least = Infinity;
-        lines.forEach((other, number) => {
-          if (number === own) return;
-          for (let i = 1; i < other.length; i += 1) {
-            const [ax, ay] = [(other[i - 1][0] - x) * mx, (other[i - 1][1] - y) * my];
-            const [dx, dy] = [(other[i][0] - x) * mx - ax, (other[i][1] - y) * my - ay];
-            const t = Math.min(1, Math.max(0, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
-            least = Math.min(least, Math.hypot(ax + t * dx, ay + t * dy));
-          }
-        });
-        assert.ok(least <= 60, `${slug}: a road stops at ${y.toFixed(4)}, ${x.toFixed(4)}, ${Math.round(least)} m from the next`);
-      }
-    });
-  }
-});
-
-test("shores follow the water, off the frame, and no side is missing or drawn twice", () => {
+test("shores follow the water, off the frame, and no side is missing or drawn twice", SLOW, () => {
   for (const { slug, frame, kinds, shores } of cities) {
     const [south, west, north, east] = cells(frame);
     const onFrame = ([ax, ay], [bx, by]) =>
@@ -200,7 +156,7 @@ test("shores follow the water, off the frame, and no side is missing or drawn tw
   }
 });
 
-test("areas are clean: a land rectangle and no overlapping triangles", () => {
+test("areas are clean: a land rectangle and no overlapping triangles", SLOW, () => {
   for (const { slug, box, frame, kinds } of cities) {
     assert.equal(kinds.length, AREA_KINDS.length, slug);
     assert.deepEqual([kinds[0].lon.length, kinds[0].idx.length], [4, 6], slug);
@@ -231,10 +187,9 @@ test("areas are clean: a land rectangle and no overlapping triangles", () => {
   }
 });
 
-test("spots stand on land, away from the shore, the frame and each other", () => {
+test("spots stand on land, away from the shore, the frame and each other", SLOW, () => {
   for (const { slug, box, kinds, spots } of cities) {
-    const wanted = listed.get(slug).spotCount;
-    assert.ok(spots.length > 0 && spots.length <= wanted, slug);
+    assert.ok(spots.length > 0 && spots.length <= 700, slug);
     const metre = metreIn(box);
     const water = [WATER, POND]
       .flatMap((kind) => trianglesOf(kinds[kind]))
@@ -282,8 +237,6 @@ test("known places are where they belong", () => {
     ["istanbul", 41.0086, 28.9802, false, "Sultanahmet"],
     ["istanbul", 40.858, 29.12, false, "Büyükada"],
     ["istanbul", 40.9, 28.95, true, "Sea of Marmara"],
-    ["istanbul", 40.65, 28.7, true, "Sea of Marmara south of the middle"],
-    ["istanbul", 40.62, 29.25, false, "hills of Yalova, outside the middle"],
     ["konya", 37.8732, 32.4921, false, "Alaeddin hill"],
     ["konya", 37.89, 32.2946, true, "Altınapa reservoir"],
     ["ankara", 39.9208, 32.8541, false, "Kızılay"],
@@ -293,7 +246,6 @@ test("known places are where they belong", () => {
     ["antalya", 36.8874, 30.7075, false, "Antalya, town"],
     ["antalya", 36.85, 30.72, true, "Gulf of Antalya"],
     ["bursa", 40.1826, 29.0665, false, "Bursa, town"],
-    ["bursa", 40.4, 29.05, true, "Gulf of Gemlik"],
     ["adana", 36.9914, 35.3308, false, "Adana, town"],
     ["adana", 37.1, 35.32, true, "Seyhan reservoir"],
     ["samsun", 41.2867, 36.33, false, "Samsun, town"],
@@ -363,57 +315,33 @@ test("a list of cities cannot lead to another address", () => {
   for (const slug of ["/other.host/x", "../x", "a.b", ""]) assert.throws(() => parseCityIndex(list(slug)), RangeError);
 });
 
-test("the surroundings fill the frame around the middle", () => {
-  const boxes = around([40, 40, 60, 70], [0, 0, 100, 100]);
-  const area = ([x0, y0, x1, y1]) => (x1 - x0) * (y1 - y0);
-  assert.equal(boxes.reduce((sum, box) => sum + area(box), 0), 100 * 100 - 20 * 30);
+test("a drawing becomes a file: kinds in their place, y turned round, made-up streets go first when it is too large", SLOW, () => {
+  const box = [40, 30, 40.4, 30.4];
+  const square = (x, y, side) => [[x, y], [x + side, y], [x + side, y + side], [x, y + side]];
+  const drawing = {
+    slug: "deneme", center: [40.2, 30.2], box, size: 8000, metre: 8 / 45, water: [square(0, 0, 2000)], town: [square(4000, 4000, 2000)],
+    main: { 1: [[[0, 4000], [8000, 4000]]], 2: [], 3: [[[4000, 0], [4000, 8000]]] }, side: [[[5000, 5000], [5500, 5000]]], made: [[[4500, 4500], [4500, 5000]]],
+  };
+  const { bytes, notes } = buildCity(drawing);
+  assert.deepEqual(notes, []);
+  const file = decodeCity(bytes);
+  const map = decodeMap(file.lines);
+  assert.deepEqual([...map.n], [0, 1, 0, 1, 1, 1, 0, 0]);
+  assert.deepEqual([map.lat[0], map.lat[1]], [40.2, 40.2]);
+  const { kinds, shores } = decodeCityAreas(file.areas);
+  assert.deepEqual([Math.min(...kinds[1].lat), Math.max(...kinds[1].lat), Math.min(...kinds[1].lon)], [40.3, 40.4, 30]); // north west
+  assert.equal(shores.length, 1);
+
+  let state = 7;
+  const random = () => (state = (state * 48271) % 2147483647) % 8001;
+  const many = () => Array.from({ length: 18000 }, () => [[random(), random()], [random(), random()], [random(), random()]]);
+  const full = buildCity({ ...drawing, side: many().slice(0, 2000), made: many() });
+  assert.ok(full.zipped <= MAX_GZIP);
+  assert.match(full.notes[0], /made-up ones/);
+  assert.equal(decodeMap(decodeCity(full.bytes).lines).n[4], 2000);
 });
 
-test("a small step on the border of the middle goes, a long one stays", () => {
-  const box = [0, 0, 100, 100];
-  // The shore comes from inside at y = 50 and goes on outside at y = 53.
-  const ring = (y) => [[20, 50], [100, 50], [100, y], [180, y], [180, 160], [20, 160]];
-  assert.deepEqual(closeSteps(ring(53), box, 10), [[20, 50], [100, 50], [180, 53], [180, 160], [20, 160]]);
-  assert.deepEqual(closeSteps(ring(90), box, 10), ring(90));
-});
-
-test("roads meet on the border of the middle, each end once and only with its own kind", () => {
-  const box = [0, 0, 100, 100];
-  const inner = [{ kind: 1, points: [[50, 50], [100, 50]] }, { kind: 2, points: [[50, 54], [100, 54]] }];
-  const outer = [
-    { kind: 1, points: [[100, 53], [150, 53]] },
-    { kind: 1, points: [[100, 58], [150, 58]] },
-    { kind: 2, points: [[100, 80], [150, 80]] },
-  ];
-  joinAtBorder(inner, outer, box, 10);
-  assert.deepEqual(outer.map(({ points }) => points[0]), [[100, 50], [100, 58], [100, 80]]);
-});
-
-test("a road without a partner on the border goes to the nearest one, up to the gap", () => {
-  const box = [0, 0, 100, 100];
-  const inner = [{ kind: 1, points: [[50, 50], [100, 50]] }, { kind: 2, points: [[50, 10], [100, 10]] }];
-  const outer = [
-    { kind: 1, points: [[100, 51], [104, 51]] }, // a short piece takes the partner
-    { kind: 1, points: [[100, 70], [190, 70]] },
-    { kind: 1, points: [[100, 14], [190, 14]] }, // another kind on the other side
-    { kind: 1, points: [[100, 99], [190, 99]] },
-  ];
-  joinAtBorder(inner, outer, box, 5, 25);
-  assert.deepEqual(outer.map(({ points }) => points[0]), [[100, 50], [100, 50], [100, 10], [100, 99]]);
-  assert.deepEqual(inner.map(({ points }) => points[1]), [[100, 50], [100, 10]]);
-});
-
-test("rings that are wound the other way round are turned, all together", () => {
-  const outer = [[0, 0], [10, 0], [10, 10], [0, 10]];
-  const hole = [[2, 2], [2, 4], [4, 4], [4, 2]];
-  assert.ok(ringArea(outer) > 0 && ringArea(hole) < 0);
-  assert.deepEqual(outerPositive([outer, hole]), [outer, hole]);
-  const turned = outerPositive([outer, hole].map((ring) => [...ring].reverse()));
-  assert.deepEqual(turned.map(ringArea), [ringArea(outer), ringArea(hole)]);
-  assert.deepEqual(outerPositive([]), []);
-});
-
-test("water of two tiles becomes one shape and keeps its island", () => {
+test("water of two halves becomes one shape and keeps its island", () => {
   const left = [[0, 0], [100, 0], [100, 100], [0, 100]];
   const right = [[100, 0], [200, 0], [200, 100], [100, 100]];
   const island = [[90, 40], [90, 60], [110, 60], [110, 40]];

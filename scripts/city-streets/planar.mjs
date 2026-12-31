@@ -1,10 +1,8 @@
 /**
- * Polygon union on an integer grid. The tile polygons of one city (cut exactly at the tile
- * borders) are merged into whole shapes: a tile border, a river mouth where the river polygon
- * meets the sea polygon, or a bridge gap is then inside the water and gives no false coast.
+ * Polygon union on an integer grid: rings that touch or cross become whole shapes with their holes.
  *
- * Axes: x right, y as in the tile (down). "Left" is the usual left when y is read as up; an
- * outer ring has a positive shoelace area in the tile, as the vector tile format demands.
+ * Axes: x right, y down. "Left" is the usual left when y is read as up; an outer ring has a
+ * positive shoelace area.
  */
 const CELL = 128;
 const MAX_PASSES = 6;
@@ -17,37 +15,6 @@ export function ringArea(ring) {
     sum += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
   }
   return sum / 2;
-}
-
-/** Cuts a ring to a box (Sutherland-Hodgman), integer result. Pure. */
-export function clipRing(ring, [x0, y0, x1, y1]) {
-  const cut = (points, inside, cross) => {
-    const out = [];
-    for (let i = 0; i < points.length; i += 1) {
-      const a = points[(i || points.length) - 1];
-      const b = points[i];
-      if (inside(b)) {
-        if (!inside(a)) out.push(cross(a, b));
-        out.push(b);
-      } else if (inside(a)) out.push(cross(a, b));
-    }
-    return out;
-  };
-  // Always computed from the lower to the higher end, so both tiles round the same way.
-  const atX = (x) => (a, b) => {
-    const [p, q] = a[0] < b[0] ? [a, b] : [b, a];
-    return [x, Math.round(p[1] + ((q[1] - p[1]) * (x - p[0])) / (q[0] - p[0]))];
-  };
-  const atY = (y) => (a, b) => {
-    const [p, q] = a[1] < b[1] ? [a, b] : [b, a];
-    return [Math.round(p[0] + ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1])), y];
-  };
-  let out = ring;
-  out = cut(out, (p) => p[0] >= x0, atX(x0));
-  if (out.length) out = cut(out, (p) => p[0] <= x1, atX(x1));
-  if (out.length) out = cut(out, (p) => p[1] >= y0, atY(y0));
-  if (out.length) out = cut(out, (p) => p[1] <= y1, atY(y1));
-  return out;
 }
 
 /** Unique undirected edges with their net direction count (`a` before `b` in x, then y). */
