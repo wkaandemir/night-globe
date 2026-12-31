@@ -3,9 +3,9 @@
 // Cekirdek bunu bilmez: src/streets/index.js acik API uzerinden baglar. Dosyalar zoom CITY_FETCH_ZOOM'dan sonra istenir.
 // Dosya: `NGS1` + uvarint L + L bayt NGB2 (cizgiler) + uvarint A + A bayt NGP2 (alanlar; bkz. decodeCityAreas) + SPOTS (kisi
 // yerleri; bkz. decodeSpots). Ureten: scripts/city-streets.
-// NGB2 turleri: 0 kiyi (dosyada bos, su alaninin cevresinden cikar), 1 otoyol, 2 ana cadde, 3 cadde, 4 ara cadde, 5 bos,
-// 6 demiryolu, 7 kucuk su yolu. NGP2 turleri: 0 kara (dosyanin dikdortgeni), 1 su, 2 sehir alani, 3 golet (kiyisi cizilmez).
-// Iki dikdortgen: ic kutuda (`box`) butun ayrinti; dis kutuya (`outer`, merkezden en az 45 x 50 km) kadar yalniz su ve buyuk yol.
+// NGB2 turleri: 0 kiyi (dosyada bos, su alaninin cevresinden cikar), 1 otoyol, 2 ana cadde, 3 cadde, 4 ara sokak, 5 temsili ara
+// sokak (yeri gercek degil, mahallenin yonunu izler), 6 demiryolu, 7 kucuk su yolu (bugunku dosyalarda 6 ve 7 bos). Sade gorunum: 0-3. NGP2 turleri: 0 kara (dosyanin dikdortgeni), 1 su, 2 sehir alani, 3 golet (kiyisi cizilmez).
+// Iki dikdortgen: ic kutuda (`box`) butun ayrinti; dis kutuya (`outer`) kadar yalniz su ve buyuk yol. Listede yoksa ikisi ayni.
 // Dosya ic kutuya gore istenir, dis kutuya kadar cizilir; kaydirinca ekran bunun disina cikarsa bir komsu da istenir. Komsu
 // sehirlerin dis kutulari ust uste biner: ekran merkezine yakin olan ustte cizilir, ama kendi ic kutusu disinda, komsunun ic
 // kutusuna yer acar (kaba veri ayrintiyi ortmez, kaydirirken sicrama olmaz).
@@ -15,7 +15,9 @@ import { AREA_R, buildAreaGeometry, buildLineGeometry, decodeMap, LINE_R, lineSe
 
 export const CITY_FETCH_ZOOM = 6; // dosya istenir (gorunmeden once insin)
 export const CITY_FADE = Object.freeze([7.5, 10.5]); // Natural Earth -> sehir dosyasi
-const EDGE = 0.028; // dis kutunun kenarinda yumusama payi (genisligin orani, yaklasik 3 km)
+// Dosyanin kenarinda yumusama payi, genisligin orani: [alanlar, cizgiler]. Uzaktan bakinca sehir haritaya yapistirilmis bir kare
+// gibi durmasin diye genis; yakinda ekran sehrin icinde, pay dar.
+const EDGE_FAR = [0.1, 0.26], EDGE_NEAR = [0.028, 0.05], EDGE_ZOOM = [13, 20];
 const INNER_EDGE = 0.022; // derece: ic kutunun kenarinda yumusama payi (yaklasik 2 km)
 const FAR = 12; // derece: ekran merkezine bundan uzak sehir cizilmez (kurenin arkasindaki yollar one vurmasin)
 const YIELD = 2; // yer acilan komsu sayisi
@@ -31,10 +33,12 @@ const RETRY_MS = 20000; // inmeyen dosya bu kadar sonra yeniden denenir
 
 export const CITY_STYLE = Object.freeze({
   areas: ['#111215', '#030304', '#16181c', '#030304'],
-  lines: [['#3c4048', 1], ['#444952', 1], ['#343841', 1], ['#292c33', 1], ['#202328', 1], ['#202328', 0], ['#26292f', 1], ['#050607', 1]],
+  lines: [['#3c4048', 1], ['#5a616d', 1], ['#4a505a', 1], ['#454b56', 1], ['#3a3e47', 1], ['#343841', 1], ['#343841', 1], ['#050607', 1]],
 });
-/** Cizgi turlerinin zoom gecisi: buyuk yol once, ara cadde en son. */
-export const CITY_LINE_FADES = Object.freeze([CITY_FADE, CITY_FADE, [8, 11], [10.5, 14], [15, 20], CITY_FADE, [13, 17], [10, 14]]);
+/** Sade gorunumde cizilen son tur. */
+const LAST_SIMPLE = 3;
+/** Cizgi turlerinin zoom gecisi: buyuk yol once, ara sokak en son. */
+export const CITY_LINE_FADES = Object.freeze([CITY_FADE, CITY_FADE, [8, 11], [9, 12.5], [11, 15], [11, 15], [13, 17], [10, 14]]);
 
 function reader(b, o) {
   const u = () => {
@@ -222,10 +226,11 @@ const FADE = /* glsl */ `
   }
   // Ic kutuda 1, kenarina dogru 0.
   float inside(vec2 p, vec4 k, float a, float b) { return band(p, k, vec2(${(INNER_EDGE / 360).toExponential(3)}, ${(INNER_EDGE / 180).toExponential(3)}), a, b); }
+  uniform vec2 uEdge; // yumusama payi: alanlar, cizgiler
   // Dosyanin dis kenarinda ve komsunun ic kutusunda solar. a..b: payin hangi bolumunde belirir. Su disarida (0..0.5), kara iceride
   // (0.5..1): kara su altindan sizmaz, denizde cerceve izi kalmaz.
-  float edge(vec2 p, float a, float b) {
-    float v = band(p, uBox, (uBox.zw - uBox.xy) * ${EDGE.toFixed(3)}, a, b), own = inside(p, uIn, a, b);
+  float edge(vec2 p, float w, float a, float b) {
+    float v = band(p, uBox, (uBox.zw - uBox.xy) * w, a, b), own = inside(p, uIn, a, b);
     for (int i = 0; i < ${YIELD}; i++) v *= max(own, 1.0 - uByA[i] * inside(p, uBy[i], 1.0 - b, 1.0 - a));
     return v;
   }
@@ -253,7 +258,7 @@ const areaFrag = /* glsl */ `
   ${FADE}
   void main() {
     // Zoom gecisinde de once su, sonra kara.
-    float a = vSea > 0.5 ? min(1.0, uT * 2.0) * edge(vUv, 0.0, 0.5) : max(0.0, uT * 2.0 - 1.0) * edge(vUv, 0.5, 1.0);
+    float a = vSea > 0.5 ? min(1.0, uT * 2.0) * edge(vUv, uEdge.x, 0.0, 0.5) : max(0.0, uT * 2.0 - 1.0) * edge(vUv, uEdge.x, 0.5, 1.0);
     if (vTown > 0.5) a *= inside(vUv, uIn, 0.0, 1.0);
     gl_FragColor = vec4(vC, a);
     #include <tonemapping_fragment>
@@ -282,7 +287,7 @@ const lineFrag = /* glsl */ `
   varying vec2 vUv;
   ${FADE}
   void main() {
-    float a = vA * edge(vUv, 0.3, 1.0);
+    float a = vA * edge(vUv, uEdge.y, 0.1, 1.0);
     if (vFar < 0.5) a *= inside(vUv, uIn, 0.0, 1.0);
     if (a <= 0.003) discard;
     gl_FragColor = vec4(vC, a);
@@ -296,14 +301,16 @@ const uvBox = ([w, s, e, n]) => new THREE.Vector4((w + 180) / 360, (s + 90) / 18
 const pause = (win) => new Promise((done) => { (win?.setTimeout ?? setTimeout)(done, 0); });
 
 /**
- * @param {object} o {globe, win, frame {c, k}, url (klasor, '/' ile biter), getZoom, getCenter, render, onError, onCity, warm}
+ * @param {object} o {globe, win, frame {c, k}, url (klasor, '/' ile biter), getZoom, getCenter, render, onError, onCity, warm, simple}
  * onCity({slug, lat, lon, outer, spots, areas}): bir sehrin dosyasi cozuldu (kisi yerleri, su alanlari kullanilabilir).
+ * simple: yalniz kiyi ve ana yollar (setSimple ile degisir).
  * warm(nesneler): shader programlari hazir olunca biter; sehir o zamana kadar cizilmez (ilk sehirde kare takilmaz).
  */
-export function createCityDetail({ globe, win, frame, url, getZoom, getCenter, render, onError, onCity, warm }) {
+export function createCityDetail({ globe, win, frame, url, getZoom, getCenter, render, onError, onCity, warm, simple = false }) {
   const ac = new AbortController();
   const uC = CITY_STYLE.areas.map(acesInv), lC = CITY_STYLE.lines.map(([c]) => acesInv(c));
   const have = new Map(); // slug -> {city, state: 'load' | 'ok' | 'fail', area, lines, used}
+  const wide = new THREE.Vector2(...EDGE_FAR);
   let index = null, askedAt = -Infinity, gone = false, clock = 0;
   const get = (name) => {
     const host = typeof win?.fetch === 'function' ? win : globalThis;
@@ -317,6 +324,8 @@ export function createCityDetail({ globe, win, frame, url, getZoom, getCenter, r
     vertexShader, fragmentShader, uniforms, transparent: true, depthTest: false, depthWrite: false,
   });
   const parts = (c) => [c.area, c.lines].filter(Boolean);
+  // Cizgiler dosyada tur sirasinda: sade gorunum dizinin basidir, ara sokaklar GPU'ya hic gitmez.
+  const pick = (c) => c.lines.geometry.setDrawRange(0, simple ? c.main : Infinity);
   const drop = (c) => {
     for (const o of parts(c)) { globe.remove(o); o.geometry.dispose(); o.material.dispose(); }
   };
@@ -344,15 +353,18 @@ export function createCityDetail({ globe, win, frame, url, getZoom, getCenter, r
       const areas = decodeCityAreas(d.areas), areaGeo = buildAreaGeometry(areas.kinds, frame, 0.5);
       onCity?.({ slug: city.slug, lat: city.lat, lon: city.lon, outer: city.outer, spots: d.spots, areas: areas.kinds });
       await pause(win);
-      const lineGeo = buildLineGeometry(withShores(decodeMap(d.lines), areas.shores), frame);
+      const roads = withShores(decodeMap(d.lines), areas.shores), lineGeo = buildLineGeometry(roads, frame);
+      const mains = roads.n.slice(0, LAST_SIMPLE + 1).reduce((a, n) => a + n, 0);
+      c.main = 2 * (roads.start[mains] - mains);
       if (gone) { areaGeo.dispose(); lineGeo.dispose(); return; }
       c.box = uvBox(city.box);
       c.place = {
-        uBox: { value: uvBox(city.outer) }, uIn: { value: c.box },
+        uBox: { value: uvBox(city.outer) }, uIn: { value: c.box }, uEdge: { value: wide },
         uBy: { value: Array(YIELD).fill(NONE) }, uByA: { value: Array(YIELD).fill(0) },
       };
       c.area = new THREE.Mesh(areaGeo, mat(areaVert, areaFrag, { uC: { value: uC }, uT: { value: 0 }, ...c.place }));
       c.lines = lineSegments(lineGeo, mat(lineVert, lineFrag, { uC: { value: lC }, uA: { value: lC.map(() => 0) }, ...c.place }));
+      pick(c);
       // Alan ve cizgi ayni yukseklikte, kisi yerleri gibi yuzeyde: ekran kenarinda kiyi cizgisi sudan ayrilmaz (iki yaricapin
       // farki 2,5 km yukseklik demekti; sehir olceginde kenarda yuzlerce metre kayma).
       c.area.scale.setScalar(1 / AREA_R);
@@ -402,6 +414,13 @@ export function createCityDetail({ globe, win, frame, url, getZoom, getCenter, r
   }
 
   return {
+    /** Sade (yalniz kiyi ve ana yol) <-> yogun. Dosya yeniden inmez. */
+    setSimple(on) {
+      if (gone || on === simple) return;
+      simple = on;
+      for (const c of have.values()) if (c.lines) pick(c);
+      render();
+    },
     update() {
       if (gone) return;
       const z = getZoom();
@@ -434,6 +453,8 @@ export function createCityDetail({ globe, win, frame, url, getZoom, getCenter, r
       }
       const at = getCenter();
       if (t > 0) arrange(at);
+      const near = mapFade(z, EDGE_ZOOM);
+      wide.set(...EDGE_FAR.map((far, i) => far + (EDGE_NEAR[i] - far) * near));
       for (const c of have.values()) {
         if (c.state !== 'ok') continue;
         const shown = t > 0 && citiesNear([c.city], at.lat, at.lon, FAR).length > 0;

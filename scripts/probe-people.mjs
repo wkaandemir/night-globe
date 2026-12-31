@@ -76,20 +76,27 @@ export async function peopleChecks(browser, base) {
       await page.waitForFunction((s) => document.querySelector(s)?.textContent === 'Next person', BALLOON);
       ok(await inside(page), 'kisi balonu ekrandan tasiyor');
     }),
-    run('Istanbul sokaklari gelir, kaynak yazisi gorunup gider, kapaninca yakinlik siniri geri doner', DESK, async ({ page, open, level, ok }) => {
+    run('Istanbul sokaklari gelir, haritada yazi cikmaz, sade secilir, kapaninca yakinlik siniri geri doner', DESK, async ({ page, open, level, ok }) => {
       await open();
       const before = await page.evaluate(() => __earth.config.zoomRange[1]);
-      await page.evaluate(() => { // the credit goes by itself: note it when it comes
-        new MutationObserver(() => { window.__credit ??= document.querySelector('.ng-credit')?.textContent; }).observe(document.body, { childList: true, subtree: true });
-      });
       await page.click('#pb');
       await level('country');
-      ok(await page.evaluate(() => !window.__credit), 'uzaktan kaynak yazisi');
       await page.evaluate(() => __people.openCity('İstanbul'));
       await level('city');
       await page.waitForFunction(() => window.__streets?.stats().cities.istanbul === 'ok');
-      await page.waitForFunction(() => window.__credit === '© OpenStreetMap');
-      await page.waitForFunction(() => !document.querySelector('.ng-credit'));
+      ok(await page.evaluate(() => !document.querySelector('a[href*="://"]') && !/©|OpenStreetMap/.test(document.body.innerText)), 'haritada kaynak yazisi');
+      const drawn = () => page.evaluate(() => {
+        const { geometry } = __earth.scene.getObjectByProperty('isGroup', true).children.find((o) => o.userData.overlay === 'city-detail' && o.isLineSegments);
+        return Math.min(geometry.index.count, geometry.drawRange.count);
+      });
+      const dense = await drawn();
+      await page.evaluate(() => {
+        const select = document.querySelector('select[aria-label="City streets"]');
+        select.value = 'Simple';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      ok((await drawn()) < dense, 'sade secilince ara sokaklar kaldi');
+      ok(new URL(page.url()).searchParams.get('streets') === 'simple', 'sade secimi adreste yok');
       ok(await page.evaluate(() => __earth.getView().zoom > 10), 'sehre yeterince yaklasmadi');
       await page.evaluate(() => __people.openCity('Konya'));
       await page.waitForFunction(() => window.__streets?.stats().cities.konya === 'ok');

@@ -1,6 +1,6 @@
 # public/geo license note
 
-This note is about the files of this folder and of `tr/`. The city street files in `sehir/` come from OpenStreetMap and have another license: see [`sehir/LICENSE.md`](sehir/LICENSE.md).
+This note is about the files of this folder and of `tr/`. The city street files in `sehir/` are our own drawing: see `ASSETS.md`.
 
 - Source: Natural Earth (naturalearthdata.com), public domain. No permission or attribution required; commercial use is allowed.
 - Version: natural-earth-vector repository, tag `v5.1.2` (GeoJSON).

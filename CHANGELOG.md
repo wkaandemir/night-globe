@@ -5,6 +5,7 @@ Unreleased changes on top of the last commit. The project is not published to np
 ## Unreleased
 
 ### Added
+- City streets (`src/streets/`, optional, not loaded by `createEarth`): roads, shores and water of a city when the globe comes close. Our own drawing from satellite pictures; many side streets are made up. `density: 'dense'` or `'simple'`, `setDensity()`. Demo: while **People** is open, **Settings > Display > City streets** or `?streets=simple`.
 - People on the globe (`src/people/`, optional, not loaded by `createEarth`): faces grouped by city, small balloons with what they say, and a large balloon with buttons for the chosen city or person. Three levels (world, region, city) that follow zoom and tap. Demo: the **People** button or `?people=1`, with made-up people.
 - `layers.daylight` (off by default, lazy chunk `src/daylight.js`): the blue atmosphere rim follows the light instead of circling the whole globe, with a thin sunlit sliver of ground along the bright edge; the rest of the ground, clouds and city lights keep the night look. Demo: `?daylight=1`, `?frame=hero`.
 - Auto-rotation now keeps full speed up to zoom 1.6 and stops at 2.0 (was 1.0 and 1.4), so a close framing also turns.

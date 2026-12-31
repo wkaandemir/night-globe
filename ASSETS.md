@@ -30,10 +30,11 @@ Notes:
 
 ## City streets (`public/geo/sehir/`)
 
-- `v1/<city>.bin` and `v1/index.json` (optional module `src/streets`): © OpenStreetMap contributors, [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). See [`public/geo/sehir/LICENSE.md`](public/geo/sehir/LICENSE.md).
-- Source: vector tile package "Shortbread" of Geofabrik, made from OpenStreetMap: https://download.geofabrik.de/europe/turkey/turkey-shortbread-1.0.mbtiles (30 December 2026), for Turkey. For the other countries the world file "osm-vector" of VersaTiles, same schema, also made from OpenStreetMap: https://download.versatiles.org/osm-vector/osm-vector.20261027.versatiles (data of 19 October 2026). The packages are not stored in the repository.
-- Regenerate: see the head of `scripts/city-streets/build.mjs`.
-- Where the streets are seen, "© OpenStreetMap" has to be seen too, with a link to https://www.openstreetmap.org/copyright. The module does it by itself unless you pass `credit: false`.
+- `v1/<city>.bin` and `v1/index.json` (optional module `src/streets`): our own drawing, MIT like the code. No map service or map database is in it.
+- Pictures: Landsat 8 Collection 1, U.S. Geological Survey, 2015 to 2021. The USGS puts no restrictions on Landsat data ([USGS FAQ](https://www.usgs.gov/faqs/are-there-any-restrictions-use-or-redistribution-landsat-data)). The pictures are not in the repository.
+- The network that finds the roads learned from US cities with the TIGER/Line road files of the U.S. Census Bureau (public domain). It has not seen a map of any other country.
+- Places and populations for the list of cities: Natural Earth v5.1.2, public domain.
+- Regenerate: `scripts/city-streets/README.md`.
 
 ## Near-zoom night tiles (NASA GIBS)
 
