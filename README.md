@@ -195,7 +195,7 @@ It returns `level()`, `setCities()`, `openWorld()`, `openCountry(key?)`, `openCi
 
 ### City streets
 
-Roads, shores and water of a city when the globe comes close. This is an optional module (`src/streets/`) on top of the public API; `createEarth` does not load it. The demo uses it while **People** is open. There are files for 291 cities of the world, among them every province of Turkey (the list is in `scripts/city-streets/cities.json`). Everywhere else the globe stays as it is.
+Roads, shores and water of a city when the globe comes close. This is an optional module (`src/streets/`) on top of the public API; `createEarth` does not load it. The demo uses it while **People** is open. There are files for 928 cities of the world, among them every province of Turkey (the list is in `scripts/city-streets/cities.json`). Everywhere else the globe stays as it is.
 
 ```js
 const earth = createEarth(el, { zoomRange: [0.5, 24], layers: { dataMap: true } });
