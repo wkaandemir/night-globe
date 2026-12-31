@@ -76,6 +76,28 @@ export async function peopleChecks(browser, base) {
       await page.waitForFunction((s) => document.querySelector(s)?.textContent === 'Next person', BALLOON);
       ok(await inside(page), 'kisi balonu ekrandan tasiyor');
     }),
+    run('Istanbul sokaklari gelir, kaynak yazisi gorunup gider, kapaninca yakinlik siniri geri doner', DESK, async ({ page, open, level, ok }) => {
+      await open();
+      const before = await page.evaluate(() => __earth.config.zoomRange[1]);
+      await page.evaluate(() => { // the credit goes by itself: note it when it comes
+        new MutationObserver(() => { window.__credit ??= document.querySelector('.ng-credit')?.textContent; }).observe(document.body, { childList: true, subtree: true });
+      });
+      await page.click('#pb');
+      await level('country');
+      ok(await page.evaluate(() => !window.__credit), 'uzaktan kaynak yazisi');
+      await page.evaluate(() => __people.openCity('İstanbul'));
+      await level('city');
+      await page.waitForFunction(() => window.__streets?.stats().cities.istanbul === 'ok');
+      await page.waitForFunction(() => window.__credit === '© OpenStreetMap');
+      await page.waitForFunction(() => !document.querySelector('.ng-credit'));
+      ok(await page.evaluate(() => __earth.getView().zoom > 10), 'sehre yeterince yaklasmadi');
+      await page.evaluate(() => __people.openCity('Konya'));
+      await page.waitForFunction(() => window.__streets?.stats().cities.konya === 'ok');
+      await page.click('#pb');
+      await page.waitForFunction(() => window.__people === null);
+      const after = await page.evaluate(() => ({ max: __earth.config.zoomRange[1], zoom: __earth.getView().zoom, streets: window.__streets }));
+      ok(after.max === before && after.zoom <= before && after.streets === null, `iz kaldi ${JSON.stringify(after)}`);
+    }),
     run('ayardan yeni kure kurulunca surer, yakinlik yetmeyince kapanir', DESK, async ({ page, open, level, ok }) => {
       await open('&people=1&settings=1');
       await level('country');

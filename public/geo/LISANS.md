@@ -1,5 +1,7 @@
 # public/geo license note
 
+This note is about the files of this folder and of `tr/`. The city street files in `sehir/` come from OpenStreetMap and have another license: see [`sehir/LICENSE.md`](sehir/LICENSE.md).
+
 - Source: Natural Earth (naturalearthdata.com), public domain. No permission or attribution required; commercial use is allowed.
 - Version: natural-earth-vector repository, tag `v5.1.2` (GeoJSON).
 - Layers: `ne_10m_populated_places` (`sehir.json`, cities with population >= 100,000, national capitals and province/state capitals; 9 Turkish province capitals missing from Natural Earth come from Wikidata, CC0, see `EK_SEHIR` in `scripts/veri-hazirla.mjs`) and `ne_10m_admin_0_countries_tur` (`ulke.json`: country names, label points, 0.5 degree country grid as RLE).

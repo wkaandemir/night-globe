@@ -193,6 +193,27 @@ The globe needs a `zoomRange` that goes up to 8 or more (10 is good), `geoScale:
 
 It returns `level()`, `setCities()`, `openWorld()`, `openCountry(key?)`, `openCity(key)`, `selectPerson(id)`, `setInsets()`, `setLand()`, `setPaused()` and `destroy()`. `destroy()` takes everything off the page and gives the globe its own rotation back; calls after it do nothing. Faces are drawn on a canvas in the font of the element; the large balloon is ordinary HTML with real buttons.
 
+### City streets
+
+Roads, shores and water of a city when the globe comes close. This is an optional module (`src/streets/`) on top of the public API; `createEarth` does not load it. The demo uses it while **People** is open. Every city of the demo has a file: 15 in Turkey and 33 in the rest of the world (the list is in `scripts/city-streets/cities.mjs`). Everywhere else the globe stays as it is.
+
+```js
+const earth = createEarth(el, { zoomRange: [0.5, 24], layers: { dataMap: true } });
+await earth.ready;
+
+const { createCityStreets } = await import('./src/streets/index.js');
+const streets = createCityStreets(earth, { url: '/geo/sehir/v1/' }); // folder from public/, with the slash
+
+streets.destroy(); // before earth.dispose()
+```
+
+- **Zoom.** Files are requested from zoom 6; the streets fade in between 7.5 and 10.5, small roads later. 24 shows a whole large city.
+- **Size.** One file per city, at most 70 KB gzipped, loaded only when the globe is there. The code is about 7 KB gzipped.
+- **Credit.** The data is © OpenStreetMap contributors (ODbL), so a small "© OpenStreetMap" link appears in the corner with the first streets of the page. It goes after 5 seconds or when the map is touched. `credit: { bottom, right }` moves it (px). With `credit: false` your page has to show the credit itself. Also name OpenStreetMap where your page lists its sources.
+- **Options.** `onCity(slug)` is called when a city file is there, `onError(error)` when one did not load. The globe needs `geoScale: 1`; another scale throws a `RangeError`.
+- **Returns.** `onLand({lat, lon})` (`true`, `false`, or `undefined` where no loaded file knows), `stats()` and `destroy()`.
+- **More cities.** Add them to `scripts/city-streets/cities.mjs`, get their tiles with `scripts/city-streets/fetch.mjs` and run `scripts/city-streets/build.mjs`; the headers of the two say how.
+
 ### Dark data map
 
 ```js
@@ -276,9 +297,10 @@ The probe (`scripts/probe.mjs`) needs Playwright's browser (`npx playwright inst
 - Clouds: NASA Earth Observatory, Blue Marble `cloud_combined_2048`.
 - Near-zoom night tiles: NASA GIBS (Global Imagery Browse Services), part of NASA's Earth Science Data and Information System (ESDIS).
 - Place names and country grid: Natural Earth v5.1.2 (public domain).
+- City streets: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, Open Database License (ODbL) 1.0. Taken from the vector tiles of [Geofabrik](https://download.geofabrik.de/) (Turkey) and [VersaTiles](https://versatiles.org/) (other countries).
 
 NASA imagery is in the public domain in the United States; no NASA endorsement is implied. Details, URLs, and processing notes are in [ASSETS.md](ASSETS.md).
 
 ## License
 
-Code is MIT licensed (see [LICENSE](LICENSE)). MIT does not cover the NASA and Natural Earth assets in `public/textures/` and `public/geo/`; they come with their own terms, see [ASSETS.md](ASSETS.md).
+Code is MIT licensed (see [LICENSE](LICENSE)). MIT does not cover the NASA and Natural Earth assets in `public/textures/` and `public/geo/`; they come with their own terms, see [ASSETS.md](ASSETS.md). The city street files in `public/geo/sehir/` are a database derived from OpenStreetMap and stay under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/): if you publish a changed version of them, it has to be under the ODbL too. Your own code and pages are not affected.
