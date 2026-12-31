@@ -10,14 +10,22 @@ The files in `public/geo/sehir/v1/` are drawn from satellite pictures. No map se
 
 ## Steps
 
-1. A small neural network marks the roads in the pictures. It learned from US cities.
-2. A script follows the marks and writes lines, water and towns, one JSON file per city.
-3. `node build.mjs --from <folder of the JSON files>` writes the files of the globe and their index.
+Python 3.11 or newer with `pip install -r requirements.txt`. A graphics card is needed for training and is much faster for the prediction. The steps for the cities go on where they stopped. `work/` is any empty folder; keep it out of the repository (about 30 GB for 3,000 cities).
 
-Only step 3 is in this repository. `cities.json` lists the cities: `[name, latitude, longitude, half the side of the square in km]`.
+```
+python places.py ne_10m_populated_places.zip     adds cities to cities.json: [name, latitude, longitude, half side in km]
+python scenes.py work                            finds up to three clear pictures per city
+python download.py work                          reads the square of every city out of them
+python predict.py work                           network -> how much each pixel looks like a road (needs work/roads.pt)
+python draw.py work                              lines, water and towns, one JSON file per city
+node build.mjs --from work/drawings              the files of the globe and their index
+```
+
+The network (`work/roads.pt`, about 25 MB, not in the repository) comes from `python labels.py work` and `python train.py work`, which need US cities in `work/us-squares` (`python download.py work --us`). Training takes about 50 minutes on a card with 8 GB.
 
 ## What to expect
 
 - Large roads are mostly where they belong. Some are missing, some end early, and a few lines are no roads at all.
 - Side streets of kind `made` are not real. They fill a quarter with lines that follow the direction of its blocks, where the picture is not sharp enough to show the streets themselves.
 - The pictures are from 2015 to 2021: newer roads are not there.
+- Clouds hide roads. For the published files, false islands made by clouds over the sea were removed, and a few cities were drawn again from clearer pictures; those two steps are not in this folder yet.
