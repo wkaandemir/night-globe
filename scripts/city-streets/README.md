@@ -23,7 +23,7 @@ python clean.py work ne_10m_land.zip ne_10m_minor_islands.zip
 node build.mjs --from work/clean                 the files of the globe and their index
 ```
 
-Some cities are nearly empty after that because clouds were over them. `python clearer.py work lima recife` reads them again from the clearest pictures; then run `predict.py`, `draw.py` and `clean.py` once more. The drawing of before is in `work/drawings-before`: keep the one that shows more roads.
+Some cities are nearly empty after that because clouds were over them. `python clearer.py work lima recife` reads them again from the clearest pictures; then run `predict.py`, `draw.py` and `clean.py` once more. The drawing of before is in `work/drawings-before`: keep the one that shows more roads. After putting an old drawing back, run `clean.py` again. A second run for the same city replaces the drawing in that folder.
 
 The network (`work/roads.pt`, about 25 MB, not in the repository) comes from `python labels.py work` and `python train.py work`, which need US cities in `work/us-squares` (`python download.py work --us`). Training takes about 50 minutes on a card with 8 GB.
 
@@ -32,4 +32,4 @@ The network (`work/roads.pt`, about 25 MB, not in the repository) comes from `py
 - Large roads are mostly where they belong. Some are missing, some end early, and a few lines are no roads at all.
 - Side streets of kind `made` are not real. They fill a quarter with lines that follow the direction of its blocks, where the picture is not sharp enough to show the streets themselves.
 - The pictures are from 2015 to 2021: newer roads are not there.
-- Clouds hide roads. Where no picture is clear, roads are missing or the city is nearly empty. Of the published cities 316 were drawn again from clearer pictures. They were cleaned by an earlier version of `clean.py`, which also took away a few small islets that are real.
+- Clouds hide roads. Where no picture is clear, roads are missing or the city is nearly empty. Of the published cities 316 were drawn again from clearer pictures. All published files were cleaned by an earlier version of `clean.py`, which also took away a few small islets that are real.

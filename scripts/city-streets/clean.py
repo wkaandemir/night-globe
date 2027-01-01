@@ -1,7 +1,8 @@
 """Takes clouds out of the drawings: python clean.py work ne_10m_land.zip ne_10m_minor_islands.zip  ->  work/clean/<city>.json
 
 Two mistakes at the shore, both checked against the land of Natural Earth:
-- A cloud over the sea looks like an island. Small land in the sea goes when Natural Earth does not know it and no road is on it.
+- A cloud over the sea looks like an island. Small land in water (lakes and rivers too) goes when Natural Earth does not
+  know it and no road is on it.
 - Where the picture ends over the sea there is no colour, so the drawing shows land. That corner becomes sea.
 """
 import json
