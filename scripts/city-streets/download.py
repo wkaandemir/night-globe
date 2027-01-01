@@ -34,9 +34,10 @@ def read_square(scene, band, left, top, side, crs):
     corner = (np.floor(x.min() / 30) * 30 - 60, np.ceil(y.max() / 30) * 30 + 60)
     wide = int(max(x.max() - corner[0], corner[1] - y.min()) / tiff.pixel) + 8
     block = tiff.read(*corner, wide, requests_pool)
+    smooth = 0 if band == "QA" else 1  # its numbers are bits, there is nothing between two of them
     at = np.meshgrid(*[(np.arange(size) + 0.5) / size * 32] * 2, indexing="ij")
     column, row = (ndimage.map_coordinates(values, at, order=1) / tiff.pixel - 0.5 for values in (x - corner[0], corner[1] - y))
-    turned = ndimage.map_coordinates(block.astype("f4"), (row, column), order=1)
+    turned = ndimage.map_coordinates(block.astype("f4"), (row, column), order=smooth)
     empty = ndimage.map_coordinates((block == 0).astype("f4"), (row, column), order=1) > 0
     return np.where(empty, 0, turned).astype("u2")
 
