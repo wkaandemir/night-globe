@@ -36,10 +36,10 @@ jobs:
       - run: npm run test:unit
       # vite build: dist/demo/index.html + dist/assets + dist/textures + dist/geo (base './', all paths relative)
       - run: npm run build
-      # The site root opens the demo.
+      # The site root opens the demo and keeps the settings of the address (?streets=simple).
       - name: Root redirect to the demo
         run: |
-          printf '%s\n' '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=demo/index.html"><link rel="canonical" href="demo/index.html"><title>earth-core demo</title><a href="demo/index.html">earth-core demo</a>' > dist/index.html
+          printf '%s\n' '<!doctype html><meta charset="utf-8"><script>location.replace("demo/index.html" + location.search)</script><meta http-equiv="refresh" content="0; url=demo/index.html"><link rel="canonical" href="demo/index.html"><title>earth-core demo</title><a href="demo/index.html">earth-core demo</a>' > dist/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

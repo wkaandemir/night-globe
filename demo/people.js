@@ -2,6 +2,7 @@
 // People button or ?people=1, so neither this file nor src/people is part of the core.
 import { createPeopleMap, loadLand } from '../src/people/index.js';
 import { LEAST_MAX_ZOOM } from '../src/people/map.js';
+import { showStreets, streetsOnLand } from './cityStreets.js';
 import { makeCities } from './peopleData.js';
 
 /** The middle level shows this part of the map. */
@@ -15,7 +16,6 @@ const HINTS = {
   city: ['click a face, scroll out to leave', 'tap a face, pinch out to leave'],
 };
 const param = (name) => new URLSearchParams(location.search).get(name);
-const density = () => (param('streets') === 'simple' ? 'simple' : 'dense');
 
 /**
  * @param {() => object} getEarth the globe of now; the settings sidebar may put another one in its place
@@ -29,7 +29,7 @@ export function createPeopleDemo(getEarth, restoreUsers) {
   const hintBefore = hint.innerHTML;
   const cities = makeCities();
   const land = loadLand('../geo/kara.bin').catch((e) => console.error(e)); // without it somebody may sit in the sea
-  let map = null, earth = null, names = false, streets = null, maxZoom = 0, onLand = null;
+  let map = null, earth = null, names = false, maxZoom = 0, onLand = null;
 
   /** What the faces need from the globe; the sidebar and the address can take it away. */
   const able = ({ config }) => config.zoomRange[1] >= LEAST_MAX_ZOOM && config.geoScale === 1 && !config.offset.x && !config.offset.y && !(Number(param('pitch')) > 0);
@@ -48,15 +48,7 @@ export function createPeopleDemo(getEarth, restoreUsers) {
   }
   /** The city files know the shore to some metres, the map of the world to some kilometres. */
   function seat() {
-    if (onLand || streets) map?.setLand((place) => streets?.onLand(place) ?? onLand?.(place) ?? true);
-  }
-  async function openStreets() {
-    const globe = earth, mine = map;
-    try {
-      const { createCityStreets } = await import('../src/streets/index.js');
-      if (map !== mine) return; // closed in the meantime
-      window.__streets = streets = createCityStreets(globe, { url: '../geo/sehir/v1/', density: density(), onCity: seat });
-    } catch (e) { console.error(e); } // the people work without streets
+    map?.setLand((place) => streetsOnLand(place) ?? onLand?.(place) ?? true);
   }
   function open() {
     earth = getEarth();
@@ -75,14 +67,12 @@ export function createPeopleDemo(getEarth, restoreUsers) {
     });
     window.__people = map; // hook for tests and measurements
     land.then((test) => { onLand = test; seat(); });
-    openStreets();
+    showStreets(earth);
     say(map.level());
   }
   function close() {
     map.destroy();
     window.__people = map = null;
-    streets?.destroy();
-    window.__streets = streets = null;
     earth.config.zoomRange[1] = maxZoom;
     if (earth.getView().zoom > maxZoom) earth.setView({ zoom: maxZoom });
     for (const control of testUsers) control.disabled = Boolean(window.__usersError);
@@ -104,7 +94,7 @@ export function createPeopleDemo(getEarth, restoreUsers) {
     button.title = ok ? '' : `Needs a max zoom of ${LEAST_MAX_ZOOM} or more and no tilt`;
     return ok;
   }
-  addEventListener('ng-streets', () => streets?.setDensity(density())); // the sidebar has written it to the address
+  addEventListener('ng-city', seat);
   // Reset means the whole world here; the globe's own flight home knows nothing of the levels.
   reset.addEventListener('click', (e) => { if (map) { e.stopImmediatePropagation(); map.openWorld(); } }, true);
 

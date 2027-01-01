@@ -9,6 +9,7 @@ import { createEarth } from '../src/createEarth.js';
 import { DEFAULTS } from '../src/math.js';
 import { MAP_STYLE, MAP_FULL_ZOOM } from '../src/geo/datamap.js';
 import { PRECISE_COLOR } from '../src/precise.js';
+import { showStreets } from './cityStreets.js';
 
 // Eski anahtar (ng-settings-open) okunmaz: her acilista yaziliyordu, eski ziyaretcide panel hep acik geliyordu.
 const OPEN_KEY = 'ng-settings-open-2';
@@ -25,7 +26,7 @@ const LINES = [
 ];
 const LIGHTS = [['core', 'Core'], ['edge', 'Edge'], ['halo', 'Halo']];
 // Demo varsayilanlari (index.html ile ayni; parametre yoksa bunlar gecerli)
-const DEMO = { pitch: 0, zmax: 10, tilt: -8, az: -8, spin: 4 };
+const DEMO = { pitch: 0, zmax: 24, tilt: -8, az: -8, spin: 4 };
 
 const CSS = `
 #ng-set-btn { position: fixed; left: 12px; top: 12px; z-index: 11; font: 13px/1.3 system-ui, sans-serif;
@@ -158,11 +159,12 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
   // ad dili: ayri veri klasoru (geo/tr/), createEarth bir kez okur -> arkada yeniden kurulum
   const lang = select('Labels', ['English', 'Türkçe'], q.get('lang') === 'tr' ? 'Türkçe' : 'English', () => rebuildLater());
   const isTr = () => lang.get() === 'Türkçe';
-  // sehir sokaklari: demo/people.js adresten okur
+  // sehir sokaklari: demo/cityStreets.js adresten okur. Kure degisince rebuild() yenisine tasir.
+  earth.ready.then(() => showStreets(earth), () => {}); // kure acilmazsa hatayi index.html gosterir
   const tellStreets = () => dispatchEvent(new Event('ng-streets'));
   const streets = select('City streets', ['Dense', 'Simple'], q.get('streets') === 'simple' ? 'Simple' : 'Dense', () => { saveUrl(); tellStreets(); });
   box.append(section('display', 'Display', '', true,
-    h('div', { class: 'grid' }, names.el, dmap.el), h('div', { class: 'grid' }, rotOn.el), spin.el, qual.el, lang.el, streets.el, h('div', { class: 'note' }, 'Shown when People is on and you zoom into a city')));
+    h('div', { class: 'grid' }, names.el, dmap.el), h('div', { class: 'grid' }, rotOn.el), spin.el, qual.el, lang.el, streets.el, h('div', { class: 'note' }, 'Shown when you zoom into a city')));
 
   // ---- bolum: harita stili (canli, setGeo({mapStyle})) ----
   const restyle = () => { const s = buildStyle(); earth.setGeo({ mapStyle: Object.keys(s).length ? s : null }); saveUrl(); };
@@ -187,7 +189,7 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
   const lay = Object.fromEntries(LAYERS.map((k) => [k, checkbox(k, cur[k], () => rebuildLater())]));
   const patch = checkbox('Night patch (500 m)', q.get('patch') !== '0', () => rebuildLater());
   const pitch = range('Max tilt when close', 0, 1.2, 0.05, num('pitch', DEMO.pitch), () => rebuildLater());
-  const zmax = range('Max zoom', 4.5, 16, 0.5, num('zmax', DEMO.zmax), () => rebuildLater());
+  const zmax = range('Max zoom', 4.5, 24, 0.5, num('zmax', DEMO.zmax), () => rebuildLater());
   const tilt = range('Axis tilt (deg)', -30, 30, 1, num('tilt', DEMO.tilt), () => rebuildLater());
   const az = range('Light direction', -180, 180, 1, num('az', DEMO.az), () => rebuildLater());
   box.append(section('globe', 'Globe & camera', '', false,
@@ -195,7 +197,7 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
 
   // ---- bolum: gorunum ----
   const v0 = earth.getView();
-  const lat = numIn('Lat', -85, 85, 0.1, v0.lat), lon = numIn('Lon', -180, 180, 0.1, v0.lon), zm = numIn('Zoom', 0.5, 16, 0.1, v0.zoom);
+  const lat = numIn('Lat', -85, 85, 0.1, v0.lat), lon = numIn('Lon', -180, 180, 0.1, v0.lon), zm = numIn('Zoom', 0.5, 24, 0.1, v0.zoom);
   const viewOut = h('div', { class: 'note' });
   box.append(section('view', 'View', '', false,
     h('div', { class: 'grid3' }, lat.el, lon.el, zm.el), viewOut,
@@ -310,6 +312,7 @@ export function mountSettings(earth, q, baseCfg = {}, onSwap = () => {}) {
       const old = earth;
       earth = next;
       onSwap(next); // index.html: kullanicilar + onay kutulari yeni kureye
+      showStreets(next); // eskisi dispose edilmeden once
       await frames(2);
       old.dispose();
       oldEl.remove();

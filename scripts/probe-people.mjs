@@ -1,4 +1,4 @@
-// Demo "People" modu kontrolleri (gercek Chrome). probe.mjs cagirir; tek basina: node scripts/probe-people.mjs (PROBE_PORT ile baska port).
+// Demo "People" modu ve sehir sokaklari kontrolleri (gercek Chrome). probe.mjs cagirir; tek basina: node scripts/probe-people.mjs (PROBE_PORT ile baska port).
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -39,11 +39,21 @@ export async function peopleChecks(browser, base) {
     return r.width > 100 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
   }, BALLOON);
 
+  const drawn = (page) => page.evaluate(() => {
+    const { geometry } = __earth.scene.getObjectByProperty('isGroup', true).children.find((o) => o.userData.overlay === 'city-detail' && o.isLineSegments);
+    return Math.min(geometry.index.count, geometry.drawRange.count);
+  });
+  const choose = (page, value) => page.evaluate((v) => {
+    const select = document.querySelector('select[aria-label="City streets"]');
+    select.value = v;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }, value);
+
   return Promise.all([
     run('dugmeyle acilir, balondan sehre ve kisiye gidilir, kapaninca iz kalmaz', DESK, async ({ page, open, level, ok }) => {
       await open();
       const before = await page.evaluate(() => ({ hint: hint.innerText, lit: __earth.getUserStats().lit }));
-      ok(await page.evaluate(() => !performance.getEntriesByType('resource').some(({ name }) => name.includes('/people'))), 'acilmadan yuklendi');
+      ok(await page.evaluate(() => !performance.getEntriesByType('resource').some(({ name }) => name.includes('/people/index') || name.includes('/demo/people'))), 'acilmadan yuklendi');
       await page.click('#pb');
       await level('country');
       await page.waitForSelector(BALLOON);
@@ -77,7 +87,7 @@ export async function peopleChecks(browser, base) {
       ok(await inside(page), 'kisi balonu ekrandan tasiyor');
     }),
     run('Istanbul sokaklari gelir, haritada yazi cikmaz, sade secilir, kapaninca yakinlik siniri geri doner', DESK, async ({ page, open, level, ok }) => {
-      await open();
+      await open('&zmax=10');
       const before = await page.evaluate(() => __earth.config.zoomRange[1]);
       await page.click('#pb');
       await level('country');
@@ -85,25 +95,34 @@ export async function peopleChecks(browser, base) {
       await level('city');
       await page.waitForFunction(() => window.__streets?.stats().cities.istanbul === 'ok');
       ok(await page.evaluate(() => !document.querySelector('a[href*="://"]') && !/©|OpenStreetMap/.test(document.body.innerText)), 'haritada kaynak yazisi');
-      const drawn = () => page.evaluate(() => {
-        const { geometry } = __earth.scene.getObjectByProperty('isGroup', true).children.find((o) => o.userData.overlay === 'city-detail' && o.isLineSegments);
-        return Math.min(geometry.index.count, geometry.drawRange.count);
-      });
-      const dense = await drawn();
-      await page.evaluate(() => {
-        const select = document.querySelector('select[aria-label="City streets"]');
-        select.value = 'Simple';
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-      ok((await drawn()) < dense, 'sade secilince ara sokaklar kaldi');
+      const dense = await drawn(page);
+      await choose(page, 'Simple');
+      ok((await drawn(page)) < dense, 'sade secilince ara sokaklar kaldi');
       ok(new URL(page.url()).searchParams.get('streets') === 'simple', 'sade secimi adreste yok');
       ok(await page.evaluate(() => __earth.getView().zoom > 10), 'sehre yeterince yaklasmadi');
       await page.evaluate(() => __people.openCity('Konya'));
       await page.waitForFunction(() => window.__streets?.stats().cities.konya === 'ok');
       await page.click('#pb');
       await page.waitForFunction(() => window.__people === null);
-      const after = await page.evaluate(() => ({ max: __earth.config.zoomRange[1], zoom: __earth.getView().zoom, streets: window.__streets }));
-      ok(after.max === before && after.zoom <= before && after.streets === null, `iz kaldi ${JSON.stringify(after)}`);
+      const after = await page.evaluate(() => ({ max: __earth.config.zoomRange[1], zoom: __earth.getView().zoom, streets: window.__streets !== null }));
+      ok(after.max === before && after.zoom <= before && after.streets, `iz kaldi ${JSON.stringify(after)}`);
+    }),
+    run('sokaklar kisiler kapaliyken de gelir, sade ve yogun secilir, yeni kurede surer', DESK, async ({ page, open, ok }) => {
+      await open('&streets=simple');
+      const konya = () => page.waitForFunction(() => window.__streets?.stats().cities.konya === 'ok' && __earth.getView().zoom === 16);
+      await page.evaluate(() => __earth.setView({ lat: 37.87, lon: 32.49, zoom: 16 }));
+      await konya();
+      ok(await page.evaluate(() => !window.__people), 'kisiler acik');
+      const simple = await drawn(page);
+      await choose(page, 'Dense');
+      const dense = await drawn(page);
+      ok(simple > 0 && simple < dense, `adresten sade ${simple}, yogun ${dense}`);
+      await choose(page, 'Simple');
+      const old = await page.evaluateHandle(() => ({ earth: __earth, streets: __streets }));
+      await page.evaluate(() => { const c = document.querySelector('#ng-set input[aria-label="Max zoom"]'); c.value = '20'; for (const t of ['input', 'change']) c.dispatchEvent(new Event(t, { bubbles: true })); });
+      await page.waitForFunction((o) => __earth !== o.earth && window.__streets && __streets !== o.streets, old);
+      await konya();
+      ok((await drawn(page)) === simple, 'yeni kurede sade secimi kayboldu');
     }),
     run('ayardan yeni kure kurulunca surer, yakinlik yetmeyince kapanir', DESK, async ({ page, open, level, ok }) => {
       await open('&people=1&settings=1');
