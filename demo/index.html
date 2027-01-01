@@ -107,8 +107,8 @@
       // Karanlik veri haritasi (yakin zoomda; kiyi + ulke + il sinirlari): kutuphane varsayilani KAPALI, demoda ACIK. ?map=0 kapatir.
       layers.dataMap = q.get('map') !== '0';
       cfg.layers = layers;
-      // Il icine inebilmek icin demo zoom tavani 4.5 yerine 10 (?zmax= ile degisir; 16'da kiyi dokusu bulaniklasir, sinir verisi ~1 km); kutuphane varsayilani [0.5, 4.5] kalir.
-      cfg.zoomRange = [0.5, num('zmax') ?? 10];
+      // Il icine inebilmek ve sehir sokaklarini gorebilmek icin demo zoom tavani 4.5 yerine 24 (?zmax= ile degisir; sokaklar 7.5'te baslar, sinir verisi ~1 km); kutuphane varsayilani [0.5, 4.5] kalir.
+      cfg.zoomRange = [0.5, num('zmax') ?? 24];
       // Otomatik donus: demo varsayilan ACIK (kutuphane varsayilani kapali). ?rotate=0 kapatir, ?spin=<derece/sn> hiz.
       cfg.autoRotate = { enabled: q.get('rotate') !== '0', speed: num('spin') ?? 4 };
       // Gece ornek: isik modu dugmeleri ve ?light kalkti; kutuphane varsayilani gece.
